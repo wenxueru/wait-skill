@@ -152,4 +152,4 @@ Run `python -m scripts.package_plugin` from the repository root to build the des
 
 ## License
 
-MIT. See [bundled dependency notices](assets/vendor/README.md).
+[Apache License 2.0](LICENSE) · [Copyright notice](NOTICE) · [Bundled dependency notices](assets/vendor/README.md)

@@ -1,5 +1,6 @@
 ---
 name: wait
+license: Apache-2.0
 description: Wait for external events and resume work, run bounded loops, or manage work with persistent task graphs.
 ---
 

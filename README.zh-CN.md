@@ -152,4 +152,4 @@ python /path/to/skill-creator/scripts/quick_validate.py .
 
 ## 许可证
 
-MIT。见[随附依赖的许可声明](assets/vendor/README.md)。
+[Apache License 2.0](LICENSE) · [版权署名](NOTICE) · [依赖许可](assets/vendor/README.md)

@@ -1,5 +1,6 @@
 ---
 name: wait
+license: Apache-2.0
 description: 等待外部事件后继续任务，执行有上限的循环，或用持久化任务图管理依赖和进度。
 ---
 

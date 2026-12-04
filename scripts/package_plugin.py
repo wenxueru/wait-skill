@@ -26,13 +26,15 @@ def main() -> None:
     metadata = json.loads(manifest.read_text(encoding="utf-8"))
     filename = f"{metadata['name']}-{metadata['version']}.zip"
     output = root / "dist" / filename
-    tracked = subprocess.check_output(["git", "ls-files", "--deduplicate", "-z", "--", *PACKAGED], cwd=root)
+    tracked = subprocess.check_output(["git", "ls-files", "-z", "--", *PACKAGED], cwd=root)
+    root_files = {name for name in PACKAGED if not (root / name).is_dir()}
+    package_files = root_files.union(tracked.decode().split("\0")[:-1])
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as temporary:
         draft = Path(temporary) / filename
         with ZipFile(draft, "w", compression=ZIP_DEFLATED) as package:
             package.write(manifest, "plugin.json")
-            for name in tracked.decode().rstrip("\0").split("\0"):
+            for name in sorted(package_files):
                 package.write(package_source(root, name), f"skills/wait/{name}")
         draft.replace(output)
     print(output)

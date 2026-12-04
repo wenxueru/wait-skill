@@ -16,6 +16,7 @@ PACKAGED = (
     "README.md",
     "README.zh-CN.md",
     "LICENSE",
+    "NOTICE",
     "src",
     "docs",
     "agents",

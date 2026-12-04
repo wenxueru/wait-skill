@@ -58,6 +58,8 @@ class InstallTest(unittest.TestCase):
             workspace.mkdir()
             install(ROOT, destination)
             for resource in (
+                "LICENSE",
+                "NOTICE",
                 "src/wait/dashboard/index.html",
                 "src/wait/dashboard/styles.css",
                 "src/wait/dashboard/app.mjs",

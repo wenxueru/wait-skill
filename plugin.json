@@ -8,7 +8,7 @@
     "url": "https://github.com/wenxueru"
   },
   "repository": "https://github.com/wenxueru/wait-skill",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "keywords": ["automation", "wait", "workflows"],
   "extensions": {
     "com.openai": {
