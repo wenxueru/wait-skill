@@ -83,7 +83,7 @@ First start the external node and prepare a [read-only waiting program](wait.md)
 
 ```bash
 python /path/to/wait/src/waitctl.py goal -- wait --state "$GOAL_STATE" \
-  --id deploy --label "deployment api" --event-note "Read log, wake node, then recheck deployment" \
+  --id deploy --label "deployment api" --event-note "Wake the node, then check deployment health or diagnose the failure" \
   --timeout 3500 -- env PYTHONPATH=/path/to/wait/src python /tmp/check_deployment.py
 # Set WATCH_ID from the response.
 python /path/to/wait/src/waitctl.py goal -- activate-wait \
@@ -107,7 +107,13 @@ python /path/to/wait/src/waitctl.py goal -- wake --state "$GOAL_STATE" \
   --id deploy --event-id "$WATCH_ID" --event exited
 ```
 
-`wake` returns the node to `running`; it does not declare success. Re-query current state once, then choose `complete`, `fail`, or another wait. Stale IDs are rejected and exact duplicates are no-ops. Watcher locks remain owned until acknowledgement or the configured wake-ack deadline. See CLI `--help` for accepted events, including legacy values.
+`wake` returns the node to `running`. Recover within the node's declared scope. Add a repair node for authorized changes outside that scope.
+
+- Use `complete` when the node passes its acceptance checks.
+- Register another wait when an external condition is still pending.
+- Use `fail` to record an unresolved failure.
+
+The watcher holds its lock until acknowledgement or the wake-ack deadline. See CLI `--help` for accepted events.
 
 Long waits requiring health checks can use `loop init --goal-state FILE --goal-node ID`; [Loop](loop.md) describes ownership and cancellation.
 

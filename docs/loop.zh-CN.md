@@ -23,12 +23,12 @@ flowchart LR
 
 ## 完整示例
 
-每十分钟检查一次队列，最多四轮，并且总时长不超过一小时：
+每十分钟检查一次当前分支的 CI，最多四轮，总时长不超过一小时：
 
 ```bash
 python /path/to/wait/src/waitctl.py loop -- init \
-  --task "检查队列并报告需要处理的变化" \
-  --event-note "读取计时日志，Ready 则开始下一轮，Expired 则结束" \
+  --task "检查 CI。定位失败原因，在当前工作区修复已确认的问题，运行受影响的测试。" \
+  --event-note "读取计时日志。Ready 则开始下一轮 CI 检查，Expired 则结束循环。" \
   --interval 600 \
   --duration 3600 \
   --max-iterations 4 \
@@ -42,7 +42,7 @@ LOOP_STATE=/tmp/.wait-loop/PROJECT/LOOP.json
 # 完成第一轮任务后：
 python /path/to/wait/src/waitctl.py loop -- complete \
   --state "$LOOP_STATE" \
-  --summary "已检查队列，没有需要处理的变化"
+  --summary "CI 仍在运行"
 
 # 设置为 complete 返回的值。
 WATCH_ID=WATCH_ID_FROM_COMPLETE
@@ -62,7 +62,7 @@ python /path/to/wait/src/waitctl.py loop -- begin \
   --event-id "$WATCH_ID"
 ```
 
-`begin` 返回 `duplicate: true` 时跳过重复事件；返回 `completed` 时说明已过截止时间，直接停止。其他情况执行一轮任务，再调用 `complete`。计时程序的 stdout 为 `Expired` 时运行：
+`begin` 返回 `duplicate: true` 时跳过重复事件，返回 `completed` 时到期停止。其他情况执行本轮任务，验收结果后调用 `complete`。计时程序的 stdout 为 `Expired` 时运行：
 
 ```bash
 python /path/to/wait/src/waitctl.py loop -- expire \
@@ -86,7 +86,7 @@ python /path/to/wait/src/waitctl.py loop -- expire \
 
 - `show --state FILE`：读取当前状态。
 - `cancel --state FILE`：阻止后续迭代；所有权校验会在执行期间或通知重试前停止活动计时器。
-- 本轮失败、中断或缺少关键输入、授权时，保持 `running`，不调用 `complete` 或静默重试。报告阻塞原因与状态文件路径，然后结束轮次。此时不会安排下一计时器；用户之后给出方向时恢复未完成的迭代。
+- 本轮失败或中断时，重试前先核对状态和证据，在本轮执行并验证授权内的修复。阻塞期间保持 `running`，没有下一轮计时器。报告具体原因和状态文件路径，便于从本轮接续。
 - 运行 `waitctl loop -- show --state FILE` 核对计时器注册。服务会用已保存的 watch ID 补齐缺失的注册记录。已经启动但中断的程序不自动重跑。遇到 `timeout`、`start_failed`、`interrupted` 或投递失败时，先查看 `waitctl show WATCH_ID` 及日志，再恢复。可运行一次 `due --state FILE --watch-id ID` 复查计时；只有 `Ready` 才执行 `begin`，`Expired` 则执行 `expire`。
 - Goal 监控在 `init` 时传入 `--goal-state FILE --goal-node ID`。服务在 goal 响应中列出关联，并在目标离开 open 状态或节点结束时取消监控。计时器所有权检查和 `begin` 也会检查该关联。
 

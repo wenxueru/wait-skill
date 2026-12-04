@@ -83,7 +83,7 @@ python /path/to/wait/src/waitctl.py goal -- complete --state "$GOAL_STATE" \
 
 ```bash
 python /path/to/wait/src/waitctl.py goal -- wait --state "$GOAL_STATE" \
-  --id deploy --label "deployment api" --event-note "读取日志，wake 节点，再复查部署" \
+  --id deploy --label "deployment api" --event-note "唤醒节点后检查部署健康状态，若失败则定位原因" \
   --timeout 3500 -- env PYTHONPATH=/path/to/wait/src python /tmp/check_deployment.py
 # WATCH_ID 使用响应返回值。
 python /path/to/wait/src/waitctl.py goal -- activate-wait \
@@ -107,7 +107,13 @@ python /path/to/wait/src/waitctl.py goal -- wake --state "$GOAL_STATE" \
   --id deploy --event-id "$WATCH_ID" --event exited
 ```
 
-`wake` 只让节点回到 `running`，不宣告成功。只读复查一次当前状态，再决定 `complete`、`fail` 或继续等待。旧 ID 被拒绝，完全重复事件为空操作。Watcher 锁保留到确认或配置的 wake-ack 截止时间。可接受事件（含旧版值）见 CLI `--help`。
+`wake` 让节点回到 `running`。在节点声明的范围内处理异常。已获授权但超出该范围的改动，另建修复节点。
+
+- 验收通过后调用 `complete`。
+- 仍有外部条件未满足时登记下一次等待。
+- 用 `fail` 记录未解决的失败。
+
+Watcher 持锁到确认事件或确认期限结束。CLI `--help` 列出了可接受的事件。
 
 长等待需要健康检查时可用 `loop init --goal-state FILE --goal-node ID`；所有权与取消规则见 [Loop](loop.zh-CN.md)。
 

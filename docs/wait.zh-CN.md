@@ -2,7 +2,7 @@
 
 [English](wait.md) | 简体中文
 
-只读程序等待有效的外部证据；`waitd` 启动一次程序、保存结果并唤醒所属会话。Agent 判断证据意味着什么。
+只读程序等待外部证据。`waitd` 保存结果并唤醒所属会话，由 Agent 继续处理任务。
 
 ## 流程
 
@@ -11,7 +11,7 @@
 
    ```bash
    python /path/to/wait/src/waitctl.py start -- \
-     --label "deployment api" --event-note "复查部署，验证健康或报告失败" \
+     --label "deployment api" --event-note "就绪后检查 API 健康。失败时查日志，修复本仓库已确认的问题并运行检查" \
      --client codex --session "$AGENT_SESSION_ID" --timeout 3600 \
      -- env PYTHONPATH=/path/to/wait/src python /tmp/check_deployment.py
    ```
@@ -19,9 +19,7 @@
    第一个 `--` 结束 `waitctl` 参数，第二个开始程序 argv；不隐式调用 shell。日志、锁路径和 event ID 默认自动生成，可显式覆盖。
 3. 要求 `query: verified` 和明确的 `delivery` 状态，保留 `watch_id`、`log_file`、`lock_file`、`deadline`。活动 watcher 必须持锁；很快的程序可能已结束。五秒内无法验证启动时，客户端会取消 watcher 并返回非零退出码。
 4. 按[客户端适配](clients.zh-CN.md)接好唤醒，再结束模型轮次。同一项目、客户端／会话／端点、标签和程序使用自动锁防止重复等待。
-5. 服务发送 `$wait resume {short_id} — {event_note}`。读取 `waitctl.py show SHORT_ID` 和日志，校验事件、复查外部当前状态，再在原授权内执行保存的下一步。有原生 Todo 时在验收后更新。
-
-先按[唤醒恢复协议](../SKILL.zh-CN.md#唤醒消息)解析短 ID，再执行本模式的恢复步骤。
+5. 收到 `$wait resume {short_id} — {event_note}` 后，按[唤醒恢复协议](../SKILL.zh-CN.md#唤醒消息)核对证据并接着做。有原生 Todo 时在验收后更新。
 
 不传 `--session` 时只保存结果，不自动投递。Goal 所属的等待使用 [Goal 握手](goal.zh-CN.md#外部等待)。
 
@@ -42,7 +40,7 @@ def query():
 
 def evaluate(data):
     if data["failed"]:
-        return {"ok": False, "reason": "部署失败，请检查日志"}
+        return {"ok": False, "reason": "检测到部署失败标记"}
     if data["done"]:
         return {"ok": True, "next": "检查服务健康"}
     return None

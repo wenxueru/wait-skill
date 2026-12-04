@@ -2,7 +2,7 @@
 
 English | [简体中文](wait.zh-CN.md)
 
-A read-only program waits for useful external evidence; `waitd` runs it once, saves the outcome, and wakes the owning session. The agent decides what that evidence means.
+A read-only program waits for external evidence. `waitd` saves the outcome and wakes the owning session so the agent can continue the task.
 
 ## Workflow
 
@@ -11,7 +11,7 @@ A read-only program waits for useful external evidence; `waitd` runs it once, sa
 
    ```bash
    python /path/to/wait/src/waitctl.py start -- \
-     --label "deployment api" --event-note "Recheck deployment; verify health or report failure" \
+     --label "deployment api" --event-note "If ready, verify API health. If failed, inspect logs, fix confirmed issues in this repo, and run checks" \
      --client codex --session "$AGENT_SESSION_ID" --timeout 3600 \
      -- env PYTHONPATH=/path/to/wait/src python /tmp/check_deployment.py
    ```
@@ -19,9 +19,7 @@ A read-only program waits for useful external evidence; `waitd` runs it once, sa
    The first `--` ends `waitctl` parsing; the second begins the program argv. No shell is implied. Log paths, lock paths, and event IDs are generated unless overridden.
 3. Require `query: verified` and an explicit `delivery` state; keep `watch_id`, `log_file`, `lock_file`, and `deadline`. An active watcher must hold its lock. A fast program may already have finished. If startup is unverified after five seconds, the client cancels the watcher and exits nonzero.
 4. Set up the [client wake path](clients.md), then end the model turn. Automatic locks prevent duplicate watches for the same project, client/session/endpoint, label, and program.
-5. The service emits `$wait resume {short_id} — {event_note}`. Inspect `waitctl.py show SHORT_ID` and the log, validate the event, recheck current external state, then perform the saved next action within the original authorization. Update the task's native Todo after accepting the result, if available.
-
-Resolve the short ID using the [resume protocol](../SKILL.md#resume-messages).
+5. When `$wait resume {short_id} — {event_note}` arrives, use the [resume protocol](../SKILL.md#resume-messages) to check the evidence and carry on with the task. Update the task's native Todo after accepting the result, if available.
 
 Without `--session`, results are saved without automatic delivery. Goal-owned waits use the [Goal handshake](goal.md#external-waits).
 
@@ -42,7 +40,7 @@ def query():
 
 def evaluate(data):
     if data["failed"]:
-        return {"ok": False, "reason": "Deployment failed; inspect logs"}
+        return {"ok": False, "reason": "Deployment failure marker exists"}
     if data["done"]:
         return {"ok": True, "next": "Check service health"}
     return None

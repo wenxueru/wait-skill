@@ -23,12 +23,12 @@ The user may be away during any iteration. Avoid proactive questions and interac
 
 ## Running example
 
-Run a queue check every ten minutes, at most four times and for no longer than one hour:
+Check this branch's CI every ten minutes, at most four times and for no longer than one hour:
 
 ```bash
 python /path/to/wait/src/waitctl.py loop -- init \
-  --task "Inspect the queue and report actionable changes" \
-  --event-note "Read timer log; begin on Ready or stop on Expired" \
+  --task "Check CI. Diagnose failures, fix confirmed issues in this checkout, and run the affected tests." \
+  --event-note "Read the timer log. On Ready, begin the next CI check. On Expired, end the loop." \
   --interval 600 \
   --duration 3600 \
   --max-iterations 4 \
@@ -42,7 +42,7 @@ LOOP_STATE=/tmp/.wait-loop/PROJECT/LOOP.json
 # After performing iteration 1:
 python /path/to/wait/src/waitctl.py loop -- complete \
   --state "$LOOP_STATE" \
-  --summary "Queue inspected; no actionable change"
+  --summary "CI is still running"
 
 # Set this from complete output.
 WATCH_ID=WATCH_ID_FROM_COMPLETE
@@ -62,7 +62,7 @@ python /path/to/wait/src/waitctl.py loop -- begin \
   --event-id "$WATCH_ID"
 ```
 
-After `begin`, skip duplicate events and stop if the returned status is `completed` (the deadline has passed). Otherwise run the task once and call `complete`. If the timer's stdout is `Expired`, run:
+After `begin`, skip duplicate events and stop if the returned status is `completed` (the deadline has passed). Otherwise run the task and call `complete` after verifying the outcome. If the timer's stdout is `Expired`, run:
 
 ```bash
 python /path/to/wait/src/waitctl.py loop -- expire \
@@ -86,7 +86,7 @@ After `complete`, the service registers `worker.py loop due --wait` with a deadl
 
 - `show --state FILE` reads current state.
 - `cancel --state FILE` prevents future iterations. Ownership validation stops its active timer during execution or before a notification retry.
-- If an iteration fails, is interrupted, or lacks essential input or authorization, leave it in `running`; do not call `complete` or silently retry. Report the blocker and state-file path, then end the turn. No next timer is scheduled; resume the unfinished iteration when the user later provides direction.
+- If an iteration fails or is interrupted, inspect its state and evidence before retrying. Apply and verify authorized fixes in the same iteration. A blocked iteration stays `running` with no next timer. Report the blocker and state-file path so the loop can resume from that iteration.
 - Run `waitctl loop -- show --state FILE` to reconcile timer registration. A missing registry entry is recreated with the saved watch ID. An interrupted program is not replayed. For `timeout`, `start_failed`, `interrupted`, or a delivery failure, inspect `waitctl show WATCH_ID` and its log before resuming. Read `due --state FILE --watch-id ID` once to verify the timer; call `begin` only for `Ready`, or `expire` for `Expired`.
 - For a Goal monitor, pass `--goal-state FILE --goal-node ID` to `init`. The service reports these links in goal responses and cancels the monitor when its goal is no longer open or its node finishes. Timer ownership and `begin` also check the link.
 
