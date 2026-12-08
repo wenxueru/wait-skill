@@ -23,9 +23,9 @@ Use `/wait` on slash-command clients. Enter Goal only when requested or resuming
 
 ## Start a wait
 
-1. Set a finite timeout and write the next action in a single-line `event_note`. For work that continues after the wait, include what to verify and any planned recovery.
+1. Set a finite timeout. Use `--label` for a concise, plain-language summary that makes sense on its own. Save follow-up steps, acceptance checks, and recovery details in the single-line `event_note`.
 2. Submit the waiting program and verify startup. `waitd` manages deadlines, locks, logs, and delivery.
-3. Verify the wake path before ending the turn. Codex uses the owning app-server. Claude Code needs a native background `follow` task. Desktop can close while `waitd` and app-server stay running on the execution host. To handle events manually, use `--no-notify` with the owning session and block on `follow`.
+3. Verify the wake path before ending the turn. Codex uses the owning app-server. Claude Code needs a native background `follow --brief` task. Desktop can close while `waitd` and app-server stay running on the execution host. To handle events manually, use `--no-notify` with the owning session and block on `follow --brief`.
 
 ## Visualization
 
@@ -37,17 +37,16 @@ Use `/wait` on slash-command clients. Enter Goal only when requested or resuming
 ## Resume messages
 
 ```text
-$wait [goal|loop] resume <short-id> — <event note>
+$wait [goal|loop] resume <short-id> — <task label>
 ```
 
-The ID shows its first eight characters. The note is displayed unchanged and in full, falling back to the label when omitted.
+The message shows the first eight characters of the event ID and a task summary that makes sense on its own. Keep detailed instructions and evidence in the watch record, linked task state, or logs.
 
-1. Run `python /path/to/wait/src/waitctl.py show SHORT_ID`. Its `resume` object supplies the full event ID, log path, mode state/node, and note. For an ambiguous prefix, use `list` to find a longer ID.
-2. Use the full ID to check ownership and skip stale or duplicate events. Read the log as evidence and acknowledge the event as required by the mode.
-3. Recheck live and saved task state. Honor pauses and cancellations, and use the user's request to determine which actions are authorized.
-   - For notification-only requests, report the verified result.
-   - For ongoing work, continue the task. Diagnose failures, timeouts, or stalls, and carry out and verify authorized repairs in the same turn. Check the original operation before retrying or starting another wait.
-   - If recovery is blocked, preserve the unfinished state and evidence, finish other authorized work, and report what is needed to continue.
+1. **Root checks and acknowledges.** Run `python /path/to/wait/src/waitctl.py show ID --brief`. Use the full ID and saved task state to verify ownership, dismiss stale or duplicate events, and acknowledge as required by the mode. Use a longer ID from `list` if the prefix is ambiguous. For a paused Goal, record the current event and defer follow-up until it resumes. Honor cancellations.
+2. **One subagent handles follow-up by default.** Use fresh context when supported. Pass the full ID, working directory, task state or node, and authorized scope. The subagent uses `show ID` to read the full note and follows the saved references for instructions, acceptance checks, and evidence. It verifies live state and rechecks for pause or cancellation before making changes. For ongoing work, diagnose failures or stalls and verify authorized fixes. For notification-only work, verify the result. Return the outcome, changes, evidence locations, and blockers.
+3. **Root accepts the outcome.** In the same turn, recheck task state and acceptance evidence. Record completion, preserve the blocker, or open the next wait. Check the original operation before retrying. Report the outcome to the user and keep details with the evidence. Handle the work directly when delegation is unavailable, the user requests it, or the event needs only acknowledgement.
+
+If interrupted after acknowledgement, rejoin any active subagent. Otherwise check the recorded effects before resuming unfinished work.
 
 ## Inspect and recover
 

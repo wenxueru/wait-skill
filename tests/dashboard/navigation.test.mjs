@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {findTask, sessionUrl, taskUrl} from "../../src/wait/dashboard/models/links.mjs";
+import {findTask, sessionUrl, taskUrl} from "../../src/wait/dashboard/navigation.mjs";
 
 test("session switching preserves the original session and view, clearing stale task focus", () => {
   const initial = new URLSearchParams("session=first&mode=goal&view=graph&tasks=history&focus=/first.json&node=work");

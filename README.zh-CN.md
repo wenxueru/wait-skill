@@ -67,7 +67,7 @@ $wait loop 每 10 分钟检查 deployment/api，持续 2 小时，只报告变�
 $wait goal 发布 API。拆分实现和测试，测试及健康检查通过后完成。
 ```
 
-等待期间由本地 `waitd` 检查状态、保存结果并投递事件；所属 Agent 收到事件后复查并继续。
+等待期间由本地 `waitd` 检查状态并发送简短唤醒消息。主 Agent 确认事件，默认把后续工作交给可用的子 Agent。 [唤醒处理流程](SKILL.zh-CN.md#唤醒消息)
 
 ## 看板
 
@@ -86,9 +86,9 @@ python ~/.codex/skills/wait/src/waitctl.py dashboard --session "$CODEX_THREAD_ID
 ## 事件投递
 
 - **Codex** 唤醒原 app-server 会话。端点离线时保留已保存的事件，同一端点恢复后继续投递。见 [Codex 投递说明](docs/clients.zh-CN.md#投递与恢复)。
-- **Claude Code** 在所属会话中用原生后台任务运行 `follow`。见 [Claude Code 配置](docs/clients.zh-CN.md#claude-code)。
+- **Claude Code** 在所属会话中用原生后台任务运行 `follow --brief`。见 [Claude Code 配置](docs/clients.zh-CN.md#claude-code)。
 
-等待程序应只读且有截止时间，凭据放在环境变量中。所属 Agent 收到事件后，先核对结果和当前状态，再接着做。
+等待程序应只读且有截止时间，凭据放在环境变量中。
 
 ## 开发
 
@@ -96,29 +96,13 @@ python ~/.codex/skills/wait/src/waitctl.py dashboard --session "$CODEX_THREAD_ID
 
 | 位置 | 职责 |
 | --- | --- |
-| `src/` 入口 | CLI、安装脚本、等待程序 API 与共用子进程入口 |
-| `src/wait/tasks/` | Goal、Loop 状态引擎 |
-| `src/wait/service/` | watcher 监管、唤醒投递与看板 HTTP 服务 |
+| `src/` | CLI、子进程入口、安装脚本与轮询 API |
+| `src/wait/tasks/` | Goal 图模型与命令，Loop 状态与命令 |
+| `src/wait/service/` | 等待任务生命周期、子进程执行与唤醒投递 |
 | `src/wait/clients/` | 客户端投递适配器 |
-| `src/wait/` 共享模块 | 运行逻辑、服务身份与回环地址策略 |
-| `src/wait/dashboard/` | 共用任务视图、纯任务／导航模型、外观、交互控制器与本地图布局 |
-| `agents/openai.yaml` | Skill 名称、图标、品牌色和默认提示词 |
-| `tests/` | 按源码分层测试，`integration/` 覆盖跨进程流程和文档 |
-
-```text
-src/wait/
-  dashboard/
-    app.mjs          视图组合
-    models/          状态、关系、链接
-    controls/        筛选、会话、画布、帮助
-    graph/           Dagre 布局
-    styles.css       共用样式
-assets/
-  brand/             SVG 标志
-  vendor/            本地依赖
-```
-
-`WaitDaemon` 管理等待任务并保存状态，`WakeDelivery` 负责发送唤醒、重试和记录回执。看板通过服务读取和修改任务。Goal 的状态类型定义在 `tasks/schema.py`。
+| `src/wait/dashboard/` | 看板 HTTP API、任务视图、布局和交互控件 |
+| `src/wait/` 下的 `runtime.py`、`protocol.py`、`storage.py` | 等待配置、Unix socket 通信与状态持久化 |
+| `tests/` | 按组件组织。看板的 HTTP 和前端测试共用 `dashboard/`，服务、安装和文档校验归入 `integration/`。 |
 
 ```mermaid
 classDiagram

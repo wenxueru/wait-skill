@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
-import waitctl
+from wait import storage
 from wait.service import daemon as waitd
 from wait.service import process
 
@@ -95,7 +95,7 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response["result"]["exit_code"], 2)
         self.assertEqual(
             response["resume_message"],
-            f"$wait goal resume {watch_id[:8]} — Recheck deployment and continue",
+            f"$wait goal resume {watch_id[:8]} — deployment",
         )
         self.assertEqual(json.loads(state.read_text())["nodes"]["deploy"]["status"], "waiting")
         with lock.open("a") as handle, self.assertRaises(BlockingIOError):
@@ -170,7 +170,7 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
             "stdout": "Ready\n",
             "stderr": "",
         }
-        waitd.runtime.persist_result(args.log_file, durable)
+        storage.persist_result(args.log_file, durable)
         record["phase"] = "querying"
         self.daemon.save()
 
@@ -208,13 +208,14 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(record["result"]["event"], "watcher_failed")
         self.assertEqual(record["result"]["notification"], "started")
         self.assertEqual(json.loads(await asyncio.to_thread(Path(submitted["log_file"]).read_text))["notification"], "started")
-        self.assertIn("event=watcher_failed", queue.await_args.args[0][-1])
+        args, _ = waitd.runtime.parse_job_args(record["argv"])
+        self.assertEqual(queue.await_args.args[0][-1], waitd.runtime.resume_instruction(args))
 
     async def test_watcher_failure_preserves_program_log_and_notifies(self) -> None:
         outcome = {"event": "exited", "exit_code": 0, "stdout": "", "stderr": ""}
 
         async def fail_after_result(*_args: object) -> None:
-            waitd.runtime.persist_result(
+            storage.persist_result(
                 self.root / "watch.json",
                 {"event": "exited", "event_id": submitted["watch_id"], "stdout": "Ready\n"},
             )
@@ -234,7 +235,7 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["notification"], "started")
         self.assertEqual(result["durable_result"]["stdout"], "Ready\n")
         self.assertEqual(json.loads((self.root / "watch.json").read_text())["event"], "exited")
-        self.assertIn("event=watcher_failed", queue.await_args.args[0][-1])
+        queue.assert_awaited_once()
 
     async def test_watcher_failure_reaches_claude_follow(self) -> None:
         with patch.object(self.daemon, "_watch", new=AsyncMock(side_effect=KeyError(2))):
@@ -296,20 +297,9 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(record["result"]["notification"], "started")
             self.assertEqual(json.loads(await asyncio.to_thread(Path(item["log_file"]).read_text))["event"], "interrupted")
 
-    def test_version_mismatch_does_not_stop_active_service(self) -> None:
-        with (
-            patch.object(waitctl, "request", return_value={"protocol_version": -1}),
-            patch.object(waitctl, "stop_daemon") as stop,
-            patch.object(waitctl.subprocess, "Popen") as spawn,
-            self.assertRaisesRegex(RuntimeError, "version mismatch"),
-        ):
-            waitctl.start_daemon()
-        stop.assert_not_called()
-        spawn.assert_not_called()
-
     async def test_watcher_failure_does_not_repeat_an_accepted_wake(self) -> None:
         async def fail_after_delivery(*_args: object) -> None:
-            waitd.runtime.persist_result(
+            storage.persist_result(
                 self.root / "watch.json",
                 {
                     "event": "exited",
@@ -365,44 +355,6 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
     def test_service_rejects_query_flags(self) -> None:
         with self.assertRaisesRegex(ValueError, "legacy status-matching CLI was removed"):
             self.daemon.submit(["--label", "x", "--ready", "Ready", "--", "true"], str(self.root))
-
-    def test_waitctl_rejects_legacy_query_flags_before_starting_service(self) -> None:
-        with self.assertRaisesRegex(ValueError, "legacy status-matching CLI was removed"):
-            waitctl.validate_start_argv(["--", "--label", "x", "--ready", "Ready", "--", "true"])
-
-    def test_waitctl_requires_a_program_boundary(self) -> None:
-        with self.assertRaisesRegex(ValueError, "must be followed by '--'"):
-            waitctl.validate_start_argv(["--", "--label", "x", "true"])
-
-    def test_waitctl_verifies_active_startup(self) -> None:
-        response = {
-            "ok": True,
-            "watch_id": "watch-1",
-            "notification_channel": {"status": "ready"},
-        }
-        record = {
-            "ok": True,
-            "state": "active",
-            "query_status": "verified",
-            "lock_status": "held",
-        }
-        with patch.object(waitctl, "request", return_value=record):
-            verified = waitctl.verify_start(response)
-        self.assertEqual(verified["watcher"], "active")
-        self.assertEqual(verified["query"], "verified")
-        self.assertEqual(verified["delivery"], "ready")
-
-    def test_waitctl_rejects_program_start_failure(self) -> None:
-        record = {
-            "ok": True,
-            "state": "failed",
-            "result": {"event": "start_failed", "error": "missing executable"},
-        }
-        with (
-            patch.object(waitctl, "request", return_value=record),
-            self.assertRaisesRegex(RuntimeError, "missing executable"),
-        ):
-            waitctl.verify_start({"ok": True, "watch_id": "watch-1"})
 
     async def test_minimal_wait_generates_paths_and_resume_message(self) -> None:
         argv = [
@@ -611,14 +563,6 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
             os.kill(pid, 0)
         with (self.root / "watch.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-
-    async def test_program_output_is_bounded_and_timeout_is_reported(self) -> None:
-        result = await process.run_program([sys.executable, "-c", "print('x'*100000)"], 2, str(self.root))
-        self.assertTrue(result["output_truncated"])
-        self.assertEqual(len(result["stdout"]), process.MAX_PROGRAM_OUTPUT_BYTES)
-        result = await process.run_program([sys.executable, "-c", "import time; time.sleep(30)"], 0.05, str(self.root))
-        self.assertEqual(result["event"], "timeout")
-        self.assertIsNone(result["exit_code"])
 
     async def test_program_stops_if_startup_cannot_be_recorded(self) -> None:
         child = None
@@ -829,22 +773,6 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
                 saved = json.loads(await asyncio.to_thread(args.log_file.read_text))
                 self.assertEqual(saved["notification"], status)
 
-    def test_resume_instruction_matches_mode(self) -> None:
-        note = "Read the log and continue; 保留完整说明 " * 20
-        for mode, mode_text in (("wait", ""), ("wait-loop", " loop"), ("wait-goal", " goal")):
-            with self.subTest(mode=mode):
-                args = argparse.Namespace(
-                    event_id="8934d9b399999999",
-                    event_note=note,
-                    label="demo",
-                    loop_state="state.json" if mode == "wait-loop" else None,
-                    goal_state="state.json" if mode == "wait-goal" else None,
-                )
-                self.assertEqual(
-                    waitd.runtime.resume_instruction(args),
-                    f"$wait{mode_text} resume 8934d9b3 — {note}",
-                )
-
     async def test_short_wake_resolves_complete_recovery_record(self) -> None:
         argv = self.watcher_argv("Ready")
         note = "Full recovery instructions 保留完整说明 " * 5
@@ -938,10 +866,10 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
                 "init",
                 "--state",
                 str(path),
+                "--label=--queue",
                 "--task",
-                "inspect",
-                "--event-note",
-                "Inspect again",
+                "Inspect queue health and investigate changes since the previous run.",
+                "--event-note=--inspect",
                 "--interval",
                 ".01",
                 "--session",
@@ -959,9 +887,10 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.daemon.watchers[watch_id]["result"]["event"], "exited")
             self.assertEqual(self.daemon.watchers[watch_id]["result"]["stdout"], "Ready\n")
             args, _ = waitd.runtime.parse_job_args(self.daemon.watchers[watch_id]["argv"])
+            self.assertEqual(args.event_note, "--inspect")
             self.assertEqual(
                 waitd.runtime.resume_instruction(args),
-                f"$wait loop resume {args.event_id[:8]} — Inspect again",
+                f"$wait loop resume {args.event_id[:8]} — --queue",
             )
             deliver.assert_awaited_once()
 

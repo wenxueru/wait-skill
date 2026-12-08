@@ -1,12 +1,10 @@
 import {guard, html, keyed, nothing, render as renderTemplate, repeat} from "../../../assets/vendor/ui.mjs";
 import {activityId, collapseLoopTimers, relationNodes, sessionActivity, wakeStatus, watchState} from "./models/activity.mjs";
-import {createGraphViewport} from "./controls/viewport.mjs";
-import {findTask, taskUrl} from "./models/links.mjs";
-import {createStatusFilter} from "./controls/status-filter.mjs";
-import {createStatusHelp} from "./controls/status-help.mjs";
-import {createSessionPicker} from "./controls/session-picker.mjs";
+import {createSessionPicker, findTask, taskUrl} from "./navigation.mjs";
+import {createStatusFilter, createStatusHelp} from "./status.mjs";
 import {createAppearance} from "./appearance.mjs";
-import {layoutGraph} from "./graph/layout.mjs";
+import {layoutGraph} from "./layout.mjs";
+import {createGraphViewport} from "./viewport.mjs";
 import {durationRanges, nodeScope, scopeForStatuses, nextSort, nodeRows, nodeState, nodeTimings, orderRows, timeDate} from "./models/tasks.mjs";
 
 const $ = id => document.getElementById(id);

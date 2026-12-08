@@ -19,7 +19,7 @@
    第一个 `--` 结束 `waitctl` 参数，第二个开始程序 argv；不隐式调用 shell。日志、锁路径和 event ID 默认自动生成，可显式覆盖。
 3. 要求 `query: verified` 和明确的 `delivery` 状态，保留 `watch_id`、`log_file`、`lock_file`、`deadline`。活动 watcher 必须持锁；很快的程序可能已结束。五秒内无法验证启动时，客户端会取消 watcher 并返回非零退出码。
 4. 按[客户端适配](clients.zh-CN.md)接好唤醒，再结束模型轮次。同一项目、客户端／会话／端点、标签和程序使用自动锁防止重复等待。
-5. 收到 `$wait resume {short_id} — {event_note}` 后，按[唤醒恢复协议](../SKILL.zh-CN.md#唤醒消息)核对证据并接着做。有原生 Todo 时在验收后更新。
+5. 收到 `$wait resume {短ID} — {任务标签}` 后，按[唤醒恢复协议](../SKILL.zh-CN.md#唤醒消息)核对证据并接着做。有原生 Todo 时在验收后更新。
 
 不传 `--session` 时只保存结果，不自动投递。Goal 所属的等待使用 [Goal 握手](goal.zh-CN.md#外部等待)。
 

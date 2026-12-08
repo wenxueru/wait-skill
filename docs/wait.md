@@ -19,7 +19,7 @@ A read-only program waits for external evidence. `waitd` saves the outcome and w
    The first `--` ends `waitctl` parsing; the second begins the program argv. No shell is implied. Log paths, lock paths, and event IDs are generated unless overridden.
 3. Require `query: verified` and an explicit `delivery` state; keep `watch_id`, `log_file`, `lock_file`, and `deadline`. An active watcher must hold its lock. A fast program may already have finished. If startup is unverified after five seconds, the client cancels the watcher and exits nonzero.
 4. Set up the [client wake path](clients.md), then end the model turn. Automatic locks prevent duplicate watches for the same project, client/session/endpoint, label, and program.
-5. When `$wait resume {short_id} — {event_note}` arrives, use the [resume protocol](../SKILL.md#resume-messages) to check the evidence and carry on with the task. Update the task's native Todo after accepting the result, if available.
+5. When `$wait resume {short_id} — {task label}` arrives, use the [resume protocol](../SKILL.md#resume-messages) to check the evidence and carry on with the task. Update the task's native Todo after accepting the result, if available.
 
 Without `--session`, results are saved without automatic delivery. Goal-owned waits use the [Goal handshake](goal.md#external-waits).
 

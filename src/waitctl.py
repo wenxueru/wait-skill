@@ -8,44 +8,23 @@ import fcntl
 import json
 import math
 import os
-import socket
 import subprocess
 import time
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 from wait import runtime
-from wait.http import preview_origin
+from wait.dashboard.origin import preview_origin
 from wait.protocol import (
     PROTOCOL_VERSION,
     RUNTIME_DIR,
     SERVICE_FINGERPRINT,
     SOCKET_PATH,
     STATE_COMMANDS,
+    request,
 )
 
 STARTUP_TIMEOUT = 5.0
-
-
-def request(
-    payload: dict[str, object],
-    socket_path: Path = SOCKET_PATH,
-    timeout: float = 5.0,
-) -> dict[str, object]:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-        client.settimeout(timeout)
-        client.connect(os.fspath(socket_path))
-        client.sendall((json.dumps(payload, ensure_ascii=False) + "\n").encode())
-        response = bytearray()
-        while not response.endswith(b"\n"):
-            chunk = client.recv(65536)
-            if not chunk:
-                break
-            response.extend(chunk)
-    value = json.loads(response)
-    if not isinstance(value, dict):
-        raise TypeError("waitd returned an invalid response")
-    return value
 
 
 def wait_for_daemon_stop(socket_path: Path = SOCKET_PATH, timeout: float = 5.0) -> None:
@@ -70,17 +49,19 @@ def stop_daemon(socket_path: Path = SOCKET_PATH) -> dict[str, object]:
     return response
 
 
-def service_matches(response: dict[str, object]) -> bool:
-    return response.get("protocol_version") == PROTOCOL_VERSION and response.get("service_fingerprint") == SERVICE_FINGERPRINT
+def service_matches(response: dict[str, object], *, require_same_source: bool) -> bool:
+    return response.get("protocol_version") == PROTOCOL_VERSION and (
+        not require_same_source or response.get("service_fingerprint") == SERVICE_FINGERPRINT
+    )
 
 
-def start_daemon() -> dict[str, object]:
+def start_daemon(*, require_same_source: bool = True) -> dict[str, object]:
     try:
         response = request({"operation": "ping"})
     except OSError:
         pass
     else:
-        if service_matches(response):
+        if service_matches(response, require_same_source=require_same_source):
             return response
         raise RuntimeError(
             "waitd version mismatch; the running service was left untouched. "
@@ -101,7 +82,7 @@ def start_daemon() -> dict[str, object]:
     while time.monotonic() < deadline:
         try:
             response = request({"operation": "ping"})
-            if service_matches(response):
+            if service_matches(response, require_same_source=require_same_source):
                 return response
         except OSError:
             pass
@@ -144,6 +125,21 @@ def verify_start(response: dict[str, object], timeout: float = STARTUP_TIMEOUT) 
         time.sleep(0.05)
 
 
+def brief_watch_response(response: dict[str, object]) -> dict[str, object]:
+    """Keep the wake metadata; full evidence remains in the watch record and log."""
+    keys = ("ok", "code", "watch_id", "session", "cwd", "state", "phase", "log_file", "resume", "result")
+    brief = {key: response[key] for key in keys if key in response}
+    if isinstance(resume := brief.get("resume"), dict):
+        brief["resume"] = {key: value for key, value in resume.items() if key != "event_note"}
+    if isinstance(result := brief.get("result"), dict):
+        outcome = {key: result[key] for key in ("event", "exit_code", "label") if key in result}
+        stdout = result.get("stdout")
+        if isinstance(stdout, str) and (timer_status := stdout.strip()) in {"Ready", "Expired"}:
+            outcome["stdout"] = timer_status
+        brief["result"] = outcome
+    return brief
+
+
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__)
     commands = result.add_subparsers(dest="command", required=True)
@@ -169,6 +165,8 @@ def parser() -> argparse.ArgumentParser:
     follow.add_argument("watch_id")
     follow.add_argument("--timeout", type=float, required=True)
     follow.add_argument("--socket", type=Path, default=SOCKET_PATH)
+    for watch in (show, follow):
+        watch.add_argument("--brief", action="store_true", help="Show wake metadata without program logs")
     cancel = commands.add_parser("cancel")
     cancel.add_argument("watch_id")
     for name in STATE_COMMANDS:
@@ -197,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
                 response = stop_daemon()
         else:
             start_argv = validate_start_argv(args.argv) if args.command == "start" else None
-            start_daemon()
+            start_daemon(require_same_source=args.command not in {"list", "show"})
             if args.command == "start":
                 assert start_argv is not None
                 response = request(
@@ -238,6 +236,8 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
         return 2
+    if args.command in ("show", "follow") and args.brief and response.get("ok", False):
+        response = brief_watch_response(response)
     print(json.dumps(response, ensure_ascii=False, sort_keys=True))
     return 0 if response.get("ok", False) and response.get("code", 0) == 0 else 2
 

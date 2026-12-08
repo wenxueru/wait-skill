@@ -7,7 +7,7 @@ import unittest
 import waitctl
 from tests import ROOT
 from wait import runtime
-from wait.tasks import goal, loop
+from wait.tasks import goal_cli, loop
 
 
 class DocumentationTest(unittest.TestCase):
@@ -43,7 +43,7 @@ class DocumentationTest(unittest.TestCase):
                         if args.command == "start":
                             runtime.parse_job_args(waitctl.forwarded_args(args.argv))
                         elif args.command in {"goal", "loop"}:
-                            parser = goal.parser() if args.command == "goal" else loop.parser()
+                            parser = goal_cli.parser() if args.command == "goal" else loop.parser()
                             parser.parse_args(waitctl.forwarded_args(args.argv))
                         checked += 1
         self.assertGreater(checked, 0)

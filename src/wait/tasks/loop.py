@@ -14,7 +14,7 @@ from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
-from .. import runtime
+from .. import runtime, storage
 
 CLIENTS = runtime.CLIENTS
 DEFAULT_DURATION = 86400.0
@@ -23,7 +23,7 @@ STATUSES = {"active", "completed", "cancelled"}
 PHASES = {"running", "waiting"}
 
 
-class LoopError(runtime.StateError):
+class LoopError(storage.StateError):
     """Raised when a loop operation is invalid."""
 
 
@@ -45,18 +45,8 @@ def goal_is_open(state: Mapping[str, object]) -> bool:
         return False
 
 
-def positive_number(value: str) -> float:
-    number = float(value)
-    if not math.isfinite(number) or number <= 0:
-        raise argparse.ArgumentTypeError("must be positive")
-    return number
-
-
-positive_int = runtime.positive_int
-
-
 def default_state_path(start: Path | None = None) -> Path:
-    return runtime.project_state_path(DEFAULT_STATE_ROOT, "loop", start)
+    return storage.project_state_path(DEFAULT_STATE_ROOT, "loop", start)
 
 
 def validate(state: object) -> dict[str, object]:
@@ -236,11 +226,11 @@ class LoopStore:
         self.path = Path(os.path.realpath(os.path.abspath(os.path.expanduser(path))))
 
     def load(self) -> LoopState:
-        return LoopState(runtime.load_state_json(self.path, LoopError))
+        return LoopState(storage.load_state_json(self.path, LoopError))
 
     def write(self, state: LoopState) -> None:
         validate(state.data)
-        runtime.atomic_write_json(self.path, state.data)
+        storage.atomic_write_json(self.path, state.data)
 
     def create(self, state: LoopState) -> None:
         with self.locked():
@@ -257,7 +247,7 @@ class LoopStore:
 
     @contextmanager
     def locked(self) -> Generator[None, None, None]:
-        with runtime.file_lock(self.path):
+        with storage.file_lock(self.path):
             yield
 
 
@@ -272,6 +262,7 @@ def command_init(args: argparse.Namespace) -> None:
     now = time.time()
     state = LoopState({
         "task": args.task,
+        "label": args.label,
         "event_note": args.event_note,
         "client": args.client,
         "session": args.session,
@@ -323,8 +314,7 @@ def timer_argv(state: LoopState, path: Path) -> list[str]:
     watch_id = str(state["watch_id"])
     log = path.with_name(f"{path.stem}-{watch_id}.watch.json")
     argv = [
-        "--label",
-        "loop timer",
+        f"--label={state.get('label') or 'loop timer'}",
         "--timeout",
         str(max(1.0, state["next_run_at"] - time.time() + 60)),
         "--client",
@@ -343,7 +333,7 @@ def timer_argv(state: LoopState, path: Path) -> list[str]:
     if state.get("no_notify"):
         argv.append("--no-notify")
     if event_note := state.get("event_note"):
-        argv.extend(["--event-note", str(event_note)])
+        argv.append(f"--event-note={event_note}")
     if remote := state.get("remote"):
         argv.extend(["--remote", str(remote)])
     return [
@@ -398,10 +388,11 @@ def parser() -> argparse.ArgumentParser:
     init = commands.add_parser("init")
     add_state(init, required=False)
     init.add_argument("--task", required=True)
+    init.add_argument("--label", help="Task summary shown in timer wake messages")
     init.add_argument("--event-note", type=runtime.single_line_note, required=True)
-    init.add_argument("--interval", type=positive_number, required=True)
-    init.add_argument("--duration", type=positive_number, default=DEFAULT_DURATION)
-    init.add_argument("--max-iterations", type=positive_int)
+    init.add_argument("--interval", type=runtime.positive_number, required=True)
+    init.add_argument("--duration", type=runtime.positive_number, default=DEFAULT_DURATION)
+    init.add_argument("--max-iterations", type=runtime.positive_int)
     init.add_argument("--client", choices=sorted(CLIENTS), default="codex")
     init.add_argument("--session", "--thread", dest="session", required=True)
     init.add_argument("--no-notify", action="store_true", help="Follow timer events manually without starting resume turns")

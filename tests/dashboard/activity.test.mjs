@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {activityId, collapseLoopTimers, relationNodes, sessionActivity, wakeStatus, watchState} from "../../src/wait/dashboard/models/activity.mjs";
 import {durationRanges, nodeRows, nodeTimings} from "../../src/wait/dashboard/models/tasks.mjs";
-import {layoutGraph} from "../../src/wait/dashboard/graph/layout.mjs";
+import {layoutGraph} from "../../src/wait/dashboard/layout.mjs";
 
 function fixture() {
   return {goals: [{path: "/g.json", status: "open", objective: "Release", nodes: {

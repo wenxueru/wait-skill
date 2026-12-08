@@ -1,4 +1,4 @@
-import {select, zoom, zoomIdentity, zoomTransform} from "../../../../assets/vendor/ui.mjs";
+import {select, zoom, zoomIdentity, zoomTransform} from "../../../assets/vendor/ui.mjs";
 
 export function createGraphViewport(graph, controls, dismissOverlays) {
   const surface = select(graph);

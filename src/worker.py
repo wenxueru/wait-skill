@@ -9,7 +9,7 @@ from importlib import import_module
 def main() -> int:
     commands = {
         "daemon": "wait.service.daemon",
-        "goal": "wait.tasks.goal",
+        "goal": "wait.tasks.goal_cli",
         "loop": "wait.tasks.loop",
         "codex": "wait.clients.codex",
     }

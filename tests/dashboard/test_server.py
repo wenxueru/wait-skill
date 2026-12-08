@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import io
 import json
 import sys
 import tempfile
@@ -13,9 +12,8 @@ from urllib.parse import urlsplit
 
 from aiohttp import ClientSession
 
-import waitctl
+from wait.dashboard.server import Dashboard
 from wait.service.daemon import WaitDaemon
-from wait.service.dashboard import Dashboard
 from wait.tasks.loop import timer_argv
 
 
@@ -293,12 +291,10 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
             "dashboard/appearance.mjs",
             "dashboard/models/tasks.mjs",
             "dashboard/models/activity.mjs",
-            "dashboard/controls/viewport.mjs",
-            "dashboard/controls/status-help.mjs",
-            "dashboard/controls/status-filter.mjs",
-            "dashboard/models/links.mjs",
-            "dashboard/controls/session-picker.mjs",
-            "dashboard/graph/layout.mjs",
+            "dashboard/layout.mjs",
+            "dashboard/navigation.mjs",
+            "dashboard/status.mjs",
+            "dashboard/viewport.mjs",
             "vendor/dagre.mjs",
             "vendor/ui.mjs",
         ):
@@ -426,43 +422,3 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
                 code, _ = await self.response(target="/api/action", body=body, **fields)
                 self.assertEqual(code, 400)
         self.assertEqual(self.dashboard.snapshot()["goals"][0]["status"], "open")
-
-
-class DashboardUrlTest(unittest.TestCase):
-    def test_forwarded_url_preserves_scope_without_changing_daemon_address(self):
-        original = "http://127.0.0.1:35857/?session=session-a&mode=goal&focus=%2Ftmp%2Fa.json&node=first"
-        for base in (None, "http://localhost:63671/", "http://127.0.0.1:63671", "http://[::1]:63671", "http://localhost"):
-            with self.subTest(base=base):
-                response = {"ok": True, "url": original}
-                output = io.StringIO()
-                with (
-                    patch.object(waitctl, "start_daemon"),
-                    patch.object(waitctl, "request", return_value=response) as request,
-                    patch("sys.stdout", output),
-                ):
-                    args = ["dashboard", "--session", "session-a"]
-                    if base:
-                        args += ["--base-url", base]
-                    self.assertEqual(waitctl.main(args), 0)
-                url = urlsplit(json.loads(output.getvalue())["url"])
-                expected = "localhost:80" if base == "http://localhost" else urlsplit(base or original).netloc
-                self.assertEqual(url.netloc, expected)
-                self.assertEqual((url.path, url.query), (urlsplit(original).path, urlsplit(original).query))
-                self.assertNotIn("base_url", request.call_args.args[0])
-
-        for base in (
-            "https://localhost:63671",
-            "http://example.com",
-            "http://localhost:0",
-            "http://localhost:63671/?all=1",
-            "http://localhoſt:63671",
-            "http://user@localhost:63671",
-        ):
-            with self.subTest(base=base), patch.object(waitctl, "start_daemon") as start, patch("sys.stderr", io.StringIO()):
-                with self.assertRaises(SystemExit):
-                    waitctl.main(["dashboard", "--session", "session-a", "--base-url", base])
-                start.assert_not_called()
-
-
-if __name__ == "__main__":
-    unittest.main()

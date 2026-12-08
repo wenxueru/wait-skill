@@ -17,7 +17,11 @@ python /path/to/wait/src/waitctl.py cancel WATCH_ID
 python /path/to/wait/src/waitctl.py daemon stop
 ```
 
-The Unix socket is `/tmp/wait-skill-<uid>/waitd.sock`; its directory uses mode `0700`, and the registry uses `0600`. Protocol/source-fingerprint mismatch returns an error without stopping the existing daemon. To switch versions, explicitly stop it after active watches finish. The registry keeps active watches, Loop timers awaiting acknowledgement, and the latest 256 other terminal records.
+The Unix socket is `/tmp/wait-skill-<uid>/waitd.sock`. Its directory uses mode `0700` and the registry uses `0600`.
+
+`show` and `list` can read a running daemon with the same protocol version after an upgrade. Starting or changing work also requires matching source. To switch the running daemon, stop it after active watches finish.
+
+The registry keeps active watches, Loop timers awaiting acknowledgement, and the latest 256 other terminal records.
 
 ## Watcher submission
 

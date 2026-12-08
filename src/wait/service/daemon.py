@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, TextIO
 from urllib.parse import urlencode
 
-from .. import runtime
+from .. import runtime, storage
 from ..protocol import (
     PROTOCOL_VERSION,
     REGISTRY_PATH,
@@ -29,9 +29,8 @@ from ..protocol import (
     SOCKET_PATH,
     STATE_COMMANDS,
 )
-from ..tasks import goal, loop
+from ..tasks import goal, goal_cli, loop
 from . import process
-from .commands import StateCommandRunner
 from .delivery import DELIVERED_NOTIFICATIONS, WakeDelivery
 
 MAX_FINISHED_WATCHES = 256
@@ -117,7 +116,7 @@ class WaitDaemon:
         self.tasks: dict[str, asyncio.Task[None]] = {}
         self.cancel_events: dict[str, asyncio.Event] = {}
         self.delivery = WakeDelivery()
-        self.state_commands = StateCommandRunner(socket_path)
+        self.state_commands = process.StateCommandRunner(socket_path)
         self.shutdown_event = asyncio.Event()
         self.changed = asyncio.Event()
 
@@ -154,7 +153,7 @@ class WaitDaemon:
         )
         for watch_id in finished[MAX_FINISHED_WATCHES:]:
             del self.watchers[watch_id]
-        runtime.atomic_write_json(self.registry_path, {"watchers": self.watchers, "loops": self.loops, "goals": self.goals})
+        storage.atomic_write_json(self.registry_path, {"watchers": self.watchers, "loops": self.loops, "goals": self.goals})
 
     def publish_change(self) -> None:
         self.changed.set()
@@ -198,7 +197,7 @@ class WaitDaemon:
     def _write_result_log(args: argparse.Namespace, result: dict[str, object]) -> None:
         if result.get("event") == "watcher_failed" and "durable_result" in result:
             return
-        runtime.persist_result(args.log_file, result)
+        storage.persist_result(args.log_file, result)
 
     def _record_watcher_failure(
         self,
@@ -218,7 +217,7 @@ class WaitDaemon:
             result["durable_result"] = durable
         else:
             with suppress(OSError):
-                runtime.persist_result(args.log_file, result)
+                storage.persist_result(args.log_file, result)
         return result
 
     async def restore(self) -> None:
@@ -309,7 +308,7 @@ class WaitDaemon:
             try:
                 remote = runtime.preflight_codex_remote(args.remote)
             except runtime.NotificationUnavailable as exc:
-                runtime.persist_result(
+                storage.persist_result(
                     args.log_file,
                     {
                         "event": "notification_unavailable",
@@ -465,7 +464,7 @@ class WaitDaemon:
                 self.save()  # record recovery intent before the state command commits
             response = await self.state_commands.run(operation, argv, cwd)
             if operation == "goal" and response["code"] == 0:
-                parsed = goal.parser().parse_args(argv)
+                parsed = goal_cli.parser().parse_args(argv)
                 path = parsed.state
                 if path is None:
                     path = Path(response["output"]["state_file"])
@@ -711,7 +710,7 @@ class WaitDaemon:
         cancel_event: asyncio.Event,
         deadline_at: float,
     ) -> str:
-        runtime.persist_result(
+        storage.persist_result(
             args.startup_file,
             {
                 "label": args.label,
@@ -845,7 +844,7 @@ async def serve(socket_path: Path = SOCKET_PATH, registry_path: Path = REGISTRY_
             path=socket_path,
             limit=1024 * 1024 + 1,
         )
-        from .dashboard import Dashboard
+        from ..dashboard.server import Dashboard
 
         dashboard = Dashboard(daemon)
         daemon.dashboard_url = await dashboard.start()

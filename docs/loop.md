@@ -27,6 +27,7 @@ Check this branch's CI every ten minutes, at most four times and for no longer t
 
 ```bash
 python /path/to/wait/src/waitctl.py loop -- init \
+  --label "Check CI on this branch" \
   --task "Check CI. Diagnose failures, fix confirmed issues in this checkout, and run the affected tests." \
   --event-note "Read the timer log. On Ready, begin the next CI check. On Expired, end the loop." \
   --interval 600 \
@@ -52,9 +53,7 @@ WATCH_ID=WATCH_ID_FROM_COMPLETE
 
 After each timer registration, set up event delivery using the saved watch ID and the [client adapter](clients.md), then end the turn.
 
-On each timer, the service resumes with `$wait loop resume {short_id} — {event_note}`. The loop supplies the state path and preserves the full note authored by the agent at initialization. When the log reports `event: exited`, `exit_code: 0`, and stdout `Ready`, consume the event before executing the task:
-
-Resolve the short ID using the [resume protocol](../SKILL.md#resume-messages).
+When the timer fires, the service sends `$wait loop resume {short_id} — {task label}`. Resolve the ID using the [resume protocol](../SKILL.md#resume-messages). When the result shows `event: exited`, `exit_code: 0`, and stdout `Ready`, acknowledge the event before running the task.
 
 ```bash
 python /path/to/wait/src/waitctl.py loop -- begin \
@@ -62,7 +61,7 @@ python /path/to/wait/src/waitctl.py loop -- begin \
   --event-id "$WATCH_ID"
 ```
 
-After `begin`, skip duplicate events and stop if the returned status is `completed` (the deadline has passed). Otherwise run the task and call `complete` after verifying the outcome. If the timer's stdout is `Expired`, run:
+After `begin`, skip duplicate events and stop if the returned status is `completed` (the deadline has passed). Otherwise delegate the iteration by default and have the root call `complete` after verifying the outcome. If the brief result shows stdout `Expired`, run:
 
 ```bash
 python /path/to/wait/src/waitctl.py loop -- expire \
@@ -76,6 +75,7 @@ Without `--state`, `init` creates `/tmp/.wait-loop/<project-name>-<path-hash>/lo
 
 Use `waitctl loop` to manage the loop through `waitd`; `worker.py loop` also works as a standalone state engine. The saved file survives service restarts and records the task, client/session, remote endpoint, schedule, phase, watch ID, run summaries, and event history. Delivery and stop conditions are fixed at `init`:
 
+- `--label` sets the summary in wake messages and defaults to `loop timer`. The full `--task` stays in the loop state.
 - `--duration` limits the complete loop and defaults to 24 hours.
 - `--max-iterations` optionally limits successful iterations.
 - `--remote` is optional and Codex-only. An explicit value is passed to every timer watcher; omission uses the default app-server control socket.

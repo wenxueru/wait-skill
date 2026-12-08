@@ -95,7 +95,7 @@ python /path/to/wait/src/waitctl.py goal -- activate-wait \
 Connect the [client wake path](clients.md) before ending the turn. The generated message is:
 
 ```text
-$wait goal resume {short_id} — {event_note}
+$wait goal resume {short_id} — {task label}
 ```
 
 Resolve the short ID using the [resume protocol](../SKILL.md#resume-messages).
@@ -107,7 +107,7 @@ python /path/to/wait/src/waitctl.py goal -- wake --state "$GOAL_STATE" \
   --id deploy --event-id "$WATCH_ID" --event exited
 ```
 
-`wake` returns the node to `running`. Recover within the node's declared scope. Add a repair node for authorized changes outside that scope.
+`wake` records the event and returns the node to `running`. Use the saved event type, including `watcher_failed`. For that event, check the full record for any program result saved before the watcher failed. Follow the shared resume workflow and add a repair node for authorized changes outside the node's scope.
 
 - Use `complete` when the node passes its acceptance checks.
 - Register another wait when an external condition is still pending.

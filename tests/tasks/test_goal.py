@@ -14,8 +14,8 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from wait import runtime
-from wait.tasks import goal
+from wait import protocol, runtime
+from wait.tasks import goal, goal_cli
 
 
 class WaitGoalTest(unittest.TestCase):
@@ -24,7 +24,7 @@ class WaitGoalTest(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.state = Path(self.directory.name) / "goal.json"
         self.invoke(
-            goal.command_init,
+            goal_cli.command_init,
             state=self.state,
             objective="ship safely",
             thread="thread-1",
@@ -36,7 +36,7 @@ class WaitGoalTest(unittest.TestCase):
 
     def test_init_persists_client_and_session(self) -> None:
         state = Path(self.directory.name) / "claude.json"
-        args = goal.parser().parse_args([
+        args = goal_cli.parser().parse_args([
             "init",
             "--state",
             str(state),
@@ -65,7 +65,7 @@ class WaitGoalTest(unittest.TestCase):
         self.assertEqual(first.parents[1], goal.DEFAULT_STATE_ROOT)
 
         state = first.parent / "goal.json"
-        args = goal.parser().parse_args([
+        args = goal_cli.parser().parse_args([
             "init",
             "--objective",
             "ship safely",
@@ -94,7 +94,7 @@ class WaitGoalTest(unittest.TestCase):
         reason: str | None = None,
     ) -> None:
         self.invoke(
-            goal.command_add,
+            goal_cli.command_add,
             state=self.state,
             id=node_id,
             title=node_id,
@@ -116,7 +116,7 @@ class WaitGoalTest(unittest.TestCase):
         dispatch_token: str | None = None,
     ) -> None:
         self.invoke(
-            goal.command_start,
+            goal_cli.command_start,
             state=self.state,
             id=node_id,
             agent_id=agent_id,
@@ -126,7 +126,7 @@ class WaitGoalTest(unittest.TestCase):
     def prepare_agent(self, node_id: str) -> str:
         output = StringIO()
         with redirect_stdout(output):
-            goal.command_prepare_agent(Namespace(state=self.state, id=node_id))
+            goal_cli.command_prepare_agent(Namespace(state=self.state, id=node_id))
         return json.loads(output.getvalue())["dispatch_token"]
 
     def prepare_wait(self, node_id: str) -> str:
@@ -134,7 +134,7 @@ class WaitGoalTest(unittest.TestCase):
         startup_file = root / f"{node_id}.started.json"
         output = StringIO()
         with redirect_stdout(output):
-            goal.command_wait(
+            goal_cli.command_wait(
                 Namespace(
                     state=self.state,
                     id=node_id,
@@ -184,7 +184,7 @@ class WaitGoalTest(unittest.TestCase):
         self.write_startup_receipt(node_id, watch_id)
         with patch.object(goal, "lock_is_held", return_value=True):
             self.invoke(
-                goal.command_activate_wait,
+                goal_cli.command_activate_wait,
                 state=self.state,
                 id=node_id,
                 watch_id=watch_id,
@@ -193,7 +193,7 @@ class WaitGoalTest(unittest.TestCase):
 
     def complete(self, node_id: str, artifacts: list[str] | None = None) -> None:
         self.invoke(
-            goal.command_complete,
+            goal_cli.command_complete,
             state=self.state,
             id=node_id,
             summary=f"{node_id} complete",
@@ -217,16 +217,16 @@ class WaitGoalTest(unittest.TestCase):
         self.assertEqual(self.graph().activity(), "awaiting_verification")
 
         with self.assertRaises(goal.GoalError):
-            self.invoke(goal.command_finish, state=self.state, summary="done")
+            self.invoke(goal_cli.command_finish, state=self.state, summary="done")
 
         self.invoke(
-            goal.command_verify,
+            goal_cli.command_verify,
             state=self.state,
             summary="original request satisfied",
             check=["tests pass"],
         )
         self.assertEqual(self.graph().activity(), "verified")
-        self.invoke(goal.command_finish, state=self.state, summary="done")
+        self.invoke(goal_cli.command_finish, state=self.state, summary="done")
         self.assertEqual(self.load()["status"], "completed")
 
     def test_verification_rejects_blank_checks(self) -> None:
@@ -236,7 +236,7 @@ class WaitGoalTest(unittest.TestCase):
 
         with self.assertRaises(goal.GoalError):
             self.invoke(
-                goal.command_verify,
+                goal_cli.command_verify,
                 state=self.state,
                 summary="verified",
                 check=["   "],
@@ -256,9 +256,9 @@ class WaitGoalTest(unittest.TestCase):
             "event": "ready",
             "external_status": "Ready",
         }
-        self.invoke(goal.command_wake, **event)
+        self.invoke(goal_cli.command_wake, **event)
         state_after_first_wake = self.load()
-        self.invoke(goal.command_wake, **event)
+        self.invoke(goal_cli.command_wake, **event)
         self.assertEqual(self.load(), state_after_first_wake)
         self.assertEqual(state_after_first_wake["nodes"]["deploy"]["status"], "running")
 
@@ -280,7 +280,7 @@ class WaitGoalTest(unittest.TestCase):
 
         with self.assertRaises(goal.GoalError):
             self.invoke(
-                goal.command_activate_wait,
+                goal_cli.command_activate_wait,
                 state=self.state,
                 id="deploy",
                 watch_id=watch_id,
@@ -292,7 +292,7 @@ class WaitGoalTest(unittest.TestCase):
         startup_file.write_text(json.dumps(receipt), encoding="utf-8")
         with self.assertRaises(goal.GoalError):
             self.invoke(
-                goal.command_activate_wait,
+                goal_cli.command_activate_wait,
                 state=self.state,
                 id="deploy",
                 watch_id=watch_id,
@@ -304,7 +304,7 @@ class WaitGoalTest(unittest.TestCase):
         startup_file.write_text(json.dumps(receipt), encoding="utf-8")
         with self.assertRaises(goal.GoalError):
             self.invoke(
-                goal.command_activate_wait,
+                goal_cli.command_activate_wait,
                 state=self.state,
                 id="deploy",
                 watch_id=watch_id,
@@ -316,7 +316,7 @@ class WaitGoalTest(unittest.TestCase):
             self.assertRaises(goal.GoalError),
         ):
             self.invoke(
-                goal.command_activate_wait,
+                goal_cli.command_activate_wait,
                 state=self.state,
                 id="deploy",
                 watch_id=watch_id,
@@ -324,7 +324,7 @@ class WaitGoalTest(unittest.TestCase):
 
         with patch.object(goal, "lock_is_held", return_value=True):
             self.invoke(
-                goal.command_activate_wait,
+                goal_cli.command_activate_wait,
                 state=self.state,
                 id="deploy",
                 watch_id=watch_id,
@@ -344,10 +344,10 @@ class WaitGoalTest(unittest.TestCase):
 
             check_output = StringIO()
             with redirect_stdout(check_output):
-                goal.command_check(Namespace(state=self.state))
+                goal_cli.command_check(Namespace(state=self.state))
             show_output = StringIO()
             with redirect_stdout(show_output):
-                goal.command_show(Namespace(state=self.state))
+                goal_cli.command_show(Namespace(state=self.state))
 
         self.assertEqual(
             issues,
@@ -368,7 +368,7 @@ class WaitGoalTest(unittest.TestCase):
         self.start("deploy")
         prepared_watch = self.prepare_wait("deploy")
         self.invoke(
-            goal.command_abort_wait,
+            goal_cli.command_abort_wait,
             state=self.state,
             id="deploy",
             watch_id=prepared_watch,
@@ -380,13 +380,13 @@ class WaitGoalTest(unittest.TestCase):
         active_watch = self.wait("deploy")
         with self.assertRaises(goal.GoalError):
             self.invoke(
-                goal.command_abort_wait,
+                goal_cli.command_abort_wait,
                 state=self.state,
                 id="deploy",
                 watch_id=prepared_watch,
             )
         self.invoke(
-            goal.command_abort_wait,
+            goal_cli.command_abort_wait,
             state=self.state,
             id="deploy",
             watch_id=active_watch,
@@ -402,7 +402,7 @@ class WaitGoalTest(unittest.TestCase):
         shared = str(Path(self.directory.name) / "shared")
         with self.assertRaises(goal.GoalError):
             self.invoke(
-                goal.command_wait,
+                goal_cli.command_wait,
                 state=self.state,
                 id="deploy",
                 label="deploy",
@@ -424,7 +424,7 @@ class WaitGoalTest(unittest.TestCase):
     def test_paused_goal_cannot_prepare_external_wait(self) -> None:
         self.add("deploy", kind="external")
         self.start("deploy")
-        self.invoke(goal.command_pause, state=self.state)
+        self.invoke(goal_cli.command_pause, state=self.state)
 
         with self.assertRaises(goal.GoalError):
             self.prepare_wait("deploy")
@@ -452,7 +452,7 @@ class WaitGoalTest(unittest.TestCase):
         self.start("deploy")
         output = StringIO()
         with redirect_stdout(output):
-            goal.command_wait(self.wait_namespace())
+            goal_cli.command_wait(self.wait_namespace())
         response = json.loads(output.getvalue())
         wait = self.load()["nodes"]["deploy"]["wait"]
         for field in ("log_file", "lock_file", "startup_file"):
@@ -486,8 +486,12 @@ class WaitGoalTest(unittest.TestCase):
             return {"ok": True, "watch_id": wait["watch_id"], "state": "active"}
 
         output = StringIO()
-        with patch("waitctl.request", side_effect=fake_request), redirect_stdout(output):
-            goal.command_wait(self.wait_namespace(program=["--", "true"]))
+        with patch.object(protocol, "request", side_effect=fake_request), redirect_stdout(output):
+            goal_cli.command_wait(self.wait_namespace(
+                label="--deployment",
+                event_note="--inspect",
+                program=["--", "true"],
+            ))
         response = json.loads(output.getvalue())
         self.assertTrue(response["submitted"])
         self.assertEqual(response["receipt"], "verified")
@@ -505,22 +509,24 @@ class WaitGoalTest(unittest.TestCase):
             ("--goal-node", "deploy"),
             ("--client", wait["client"]),
             ("--session", wait["thread"]),
-            ("--label", "deployment"),
             ("--timeout", "120.0"),
         ):
             self.assertEqual(argv[argv.index(option) + 1], expected)
         for field in ("log_file", "lock_file", "startup_file"):
             self.assertEqual(argv[argv.index("--" + field.replace("_", "-")) + 1], wait[field])
-        self.assertEqual(argv[argv.index("--") + 1 :], ["true"])
+        watcher, program = runtime.parse_job_args(argv)
+        self.assertEqual(watcher.label, "--deployment")
+        self.assertEqual(watcher.event_note, "--inspect")
+        self.assertEqual(program, ["true"])
 
     def test_wait_program_rolls_back_when_submission_fails(self) -> None:
         self.add("deploy", kind="external")
         self.start("deploy")
         with (
-            patch("waitctl.request", return_value={"ok": False, "error": "boom"}),
+            patch.object(protocol, "request", return_value={"ok": False, "error": "boom"}),
             self.assertRaisesRegex(goal.GoalError, "boom.*rolled back"),
         ):
-            goal.command_wait(self.wait_namespace(program=["true"]))
+            goal_cli.command_wait(self.wait_namespace(program=["true"]))
         node = self.load()["nodes"]["deploy"]
         self.assertEqual(node["status"], "running")
         self.assertIsNone(node["wait"])
@@ -529,11 +535,11 @@ class WaitGoalTest(unittest.TestCase):
         self.add("deploy", kind="external")
         self.start("deploy")
         with (
-            patch("waitctl.request", return_value={"ok": True, "watch_id": "w"}),
-            patch.object(goal, "RECEIPT_WAIT_SECONDS", 0.05),
+            patch.object(protocol, "request", return_value={"ok": True, "watch_id": "w"}),
+            patch.object(goal_cli, "RECEIPT_WAIT_SECONDS", 0.05),
             self.assertRaisesRegex(goal.GoalError, "receipt did not appear"),
         ):
-            goal.command_wait(self.wait_namespace(program=["true"]))
+            goal_cli.command_wait(self.wait_namespace(program=["true"]))
         node = self.load()["nodes"]["deploy"]
         self.assertEqual(node["status"], "running")
         self.assertIsNone(node["wait"])
@@ -544,7 +550,7 @@ class WaitGoalTest(unittest.TestCase):
         self.start("build")
         watch_id = self.wait("build")
         self.invoke(
-            goal.command_wake,
+            goal_cli.command_wake,
             state=self.state,
             id="build",
             event_id=watch_id,
@@ -552,7 +558,7 @@ class WaitGoalTest(unittest.TestCase):
             external_status="Failed",
         )
         self.invoke(
-            goal.command_fail,
+            goal_cli.command_fail,
             state=self.state,
             id="build",
             summary="verified terminal state",
@@ -562,7 +568,7 @@ class WaitGoalTest(unittest.TestCase):
 
         with self.assertRaises(goal.GoalError):
             self.invoke(
-                goal.command_fail,
+                goal_cli.command_fail,
                 state=self.state,
                 id="build",
                 summary="overwrite watcher result",
@@ -572,12 +578,12 @@ class WaitGoalTest(unittest.TestCase):
         self.add("build")
         self.start("build")
         self.invoke(
-            goal.command_fail,
+            goal_cli.command_fail,
             state=self.state,
             id="build",
             summary="first attempt failed",
         )
-        self.invoke(goal.command_retry, state=self.state, id="build")
+        self.invoke(goal_cli.command_retry, state=self.state, id="build")
 
         node = self.load()["nodes"]["build"]
         self.assertEqual(node["status"], "pending")
@@ -587,22 +593,22 @@ class WaitGoalTest(unittest.TestCase):
         self.assertTrue(node["attempts"][0]["failed_at"])
         self.assertEqual(self.ready_ids(), ["build"])
 
-    def test_terminal_wake_requires_root_to_decide_failure(self) -> None:
-        self.add("deploy", kind="external")
-        self.start("deploy")
-        watch_id = self.wait("deploy")
-        self.invoke(
-            goal.command_wake,
-            state=self.state,
-            id="deploy",
-            event_id=watch_id,
-            event="terminal",
-            external_status="Failed",
-        )
-
-        node = self.load()["nodes"]["deploy"]
-        self.assertEqual(node["status"], "running")
-        self.assertIsNone(node["result"])
+    def test_error_events_wake_the_node_for_recovery(self) -> None:
+        for event in ("terminal", "watcher_failed"):
+            with self.subTest(event=event):
+                node_id = f"deploy-{event}"
+                self.add(node_id, kind="external")
+                self.start(node_id)
+                watch_id = self.wait(node_id)
+                with redirect_stdout(StringIO()):
+                    self.assertEqual(goal_cli.main([
+                        "wake", "--state", str(self.state), "--id", node_id,
+                        "--event-id", watch_id, "--event", event,
+                    ]), 0)
+                node = self.load()["nodes"][node_id]
+                self.assertEqual(node["status"], "running")
+                self.assertEqual(node["last_event"]["event"], event)
+                self.assertIsNone(node["result"])
 
     def test_insert_before_pending_node(self) -> None:
         self.add("release")
@@ -776,7 +782,7 @@ class WaitGoalTest(unittest.TestCase):
         self.start("deploy")
         first_watch = self.wait("deploy")
         self.invoke(
-            goal.command_wake,
+            goal_cli.command_wake,
             state=self.state,
             id="deploy",
             event_id=first_watch,
@@ -785,7 +791,7 @@ class WaitGoalTest(unittest.TestCase):
         )
         second_watch = self.wait("deploy")
         self.invoke(
-            goal.command_wake,
+            goal_cli.command_wake,
             state=self.state,
             id="deploy",
             event_id=second_watch,
@@ -796,7 +802,7 @@ class WaitGoalTest(unittest.TestCase):
 
         with self.assertRaises(goal.GoalError):
             self.invoke(
-                goal.command_wake,
+                goal_cli.command_wake,
                 state=self.state,
                 id="deploy",
                 event_id=first_watch,
@@ -837,13 +843,13 @@ class WaitGoalTest(unittest.TestCase):
 
         with self.assertRaises(goal.GoalError):
             self.invoke(
-                goal.command_abort_agent,
+                goal_cli.command_abort_agent,
                 state=self.state,
                 id="review",
                 dispatch_token="wrong-token",
             )
         self.invoke(
-            goal.command_abort_agent,
+            goal_cli.command_abort_agent,
             state=self.state,
             id="review",
             dispatch_token=dispatch_token,
@@ -866,7 +872,7 @@ class WaitGoalTest(unittest.TestCase):
         self.add("review", kind="agent")
         dispatch_token = self.prepare_agent("review")
 
-        self.invoke(goal.command_cancel, state=self.state)
+        self.invoke(goal_cli.command_cancel, state=self.state)
 
         node = self.load()["nodes"]["review"]
         self.assertEqual(node["status"], "cancelled")
@@ -884,7 +890,7 @@ class WaitGoalTest(unittest.TestCase):
 
         state = self.load()
         self.invoke(
-            goal.command_verify,
+            goal_cli.command_verify,
             state=self.state,
             summary="verified",
             check=["tests pass"],

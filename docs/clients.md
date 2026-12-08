@@ -2,14 +2,14 @@
 
 [简体中文](clients.zh-CN.md)
 
-Wait sends events back to the conversation that owns them. A wake message includes the short event ID and full event note. Run `waitctl show SHORT_ID` for the full ID, log path, and associated Goal or Loop state.
+Wait sends events back to the conversation that owns them. A wake message includes the short event ID and a plain-language task summary. Run `waitctl show SHORT_ID --brief` for the full ID, log path, and associated Goal or Loop state. Omit `--brief` to inspect the full watch record and note.
 
 | Client | Delivery | Invocation |
 | --- | --- | --- |
 | Codex | Direct app-server `turn/start` | `$wait`, `$wait loop`, `$wait goal` |
 | Claude Code | Native background Bash running `waitctl.py follow` | `/wait`, `/wait loop`, `/wait goal` |
 
-Use `--session ID` for the owning conversation. `--thread` remains an alias. Use `--no-notify` to keep the session visible in the dashboard and retrieve the event manually with `follow`.
+Use `--session ID` for the owning conversation. `--thread` remains an alias. With `--no-notify`, the task stays on the dashboard and you can retrieve the event manually with `follow --brief`.
 
 ## Codex
 
@@ -52,12 +52,12 @@ Run `waitd` on the execution host and point it at the owning app-server. Desktop
 2. Run this command through the owning session's native background-task feature:
 
    ```bash
-   python /absolute/path/src/waitctl.py follow WATCH_ID --timeout 3600
+   python /absolute/path/src/waitctl.py follow WATCH_ID --timeout 3600 --brief
    ```
 
 3. Set a finite timeout that covers the remaining watcher deadline, keep the native task ID, and end the turn.
-4. When the task returns, inspect the watcher log and follow the resume steps for Wait, Goal, or Loop.
+4. Use the returned `watch_id` to follow the [resume workflow](../SKILL.md#resume-messages).
 
-When you reopen a closed conversation, attach `follow` to the same watcher. A retained completed record returns immediately.
+After reopening a conversation, use the same command and watch ID. A retained completed record returns immediately.
 
 `native_pending` means the event is saved and ready for `follow`. A Goal watch keeps its lock until `wake` acknowledges the event or the notification deadline expires. On expiry, Wait saves `unconfirmed` and retains the event for recovery.

@@ -13,11 +13,11 @@ from typing import TYPE_CHECKING, Any
 from aiohttp import web
 
 from .. import runtime
-from ..http import loopback_origin
 from ..tasks import goal, loop
+from .origin import loopback_origin
 
 if TYPE_CHECKING:
-    from .daemon import WaitDaemon
+    from ..service.daemon import WaitDaemon
 
 
 MAX_ACTION_BYTES = 64 * 1024
@@ -53,8 +53,8 @@ async def serve_asset(path: Path, content_type: str, request: web.Request) -> we
 class Dashboard:
     def __init__(self, daemon: WaitDaemon) -> None:
         self.daemon = daemon
-        assets = Path(__file__).resolve().parents[3] / "assets"
-        dashboard = Path(__file__).resolve().parents[1] / "dashboard"
+        dashboard = Path(__file__).resolve().parent
+        assets = dashboard.parents[2] / "assets"
         self.stopping = False
         self.url = ""
         app = web.Application(middlewares=[loopback_only], client_max_size=MAX_ACTION_BYTES + 1)
@@ -68,14 +68,12 @@ class Dashboard:
         for script in (
             "app.mjs",
             "appearance.mjs",
-            "controls/session-picker.mjs",
-            "controls/status-filter.mjs",
-            "controls/status-help.mjs",
-            "controls/viewport.mjs",
-            "graph/layout.mjs",
+            "layout.mjs",
             "models/activity.mjs",
-            "models/links.mjs",
             "models/tasks.mjs",
+            "navigation.mjs",
+            "status.mjs",
+            "viewport.mjs",
         ):
             app.router.add_get(f"/assets/dashboard/{script}", partial(serve_asset, dashboard / script, "text/javascript"))
         for script in ("dagre.mjs", "ui.mjs"):

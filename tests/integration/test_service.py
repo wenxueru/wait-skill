@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 import waitctl
 from tests import SRC
@@ -65,6 +69,12 @@ class WaitServiceTest(unittest.TestCase):
         self.assertEqual(response["code"], 0, response)
         return response["output"]
 
+    def follow_brief(self, watch_id: str) -> dict[str, object]:
+        args = ["follow", watch_id, "--timeout", "5", "--socket", str(self.socket_path), "--brief"]
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(waitctl.main(args), 0)
+        return json.loads(output.getvalue())
+
     def test_unix_socket_control_plane(self) -> None:
         response = self.request("ping")
         self.assertEqual(response["status"], "ok")
@@ -87,25 +97,51 @@ class WaitServiceTest(unittest.TestCase):
             ],
         )
         self.assertEqual(response["output"]["task"], "inspect queue")
+        summary = "Wait for the staging deployment to become healthy. Then run the payment API smoke tests."
+        note = "Compare the new revision with the rollout record and review the smoke test logs."
         submitted = self.request(
             "submit",
             argv=[
                 "--label",
-                "socket-test",
+                summary,
                 "--event-note",
-                "Check the result",
+                note,
+                "--client",
+                "claude",
+                "--session",
+                "session-1",
                 "--timeout",
                 "2",
                 "--",
                 sys.executable,
                 "-c",
-                "import time; time.sleep(.1); print('Ready')",
+                "import sys, time; time.sleep(.1); print('Ready'); print('diagnostics', file=sys.stderr)",
             ],
         )
-        followed = self.request("follow", watch_id=submitted["watch_id"], timeout=2)
-        self.assertEqual(followed["result"]["event"], "exited")
-        self.assertEqual(followed["result"]["exit_code"], 0)
-        self.assertEqual(followed["result"]["stdout"].strip(), "Ready")
+        watch_id = str(submitted["watch_id"])
+        followed = self.request("follow", watch_id=watch_id, timeout=2)
+        self.assertEqual(followed["resume_message"], f"$wait resume {watch_id[:8]} — {summary}")
+        self.assertEqual(followed["result"]["stderr"].strip(), "diagnostics")
+        brief = self.follow_brief(watch_id)
+        self.assertEqual(brief["watch_id"], watch_id)
+        self.assertEqual(brief["result"], {"event": "exited", "exit_code": 0, "label": summary, "stdout": "Ready"})
+        self.assertNotIn("resume_message", brief)
+
+        full = self.request("show", watch_id=watch_id[:8])
+        self.assertEqual(full["resume"]["event_note"], note)
+        request = waitctl.request
+        with (
+            patch.object(waitctl, "start_daemon"),
+            patch.object(waitctl, "request", side_effect=lambda payload: request(payload, self.socket_path)),
+            redirect_stdout(StringIO()) as output,
+        ):
+            self.assertEqual(waitctl.main(["show", watch_id[:8], "--brief"]), 0)
+        brief = json.loads(output.getvalue())
+        self.assertEqual(brief["resume"]["event_id"], watch_id)
+        self.assertEqual(brief["resume"]["log_file"], submitted["log_file"])
+        self.assertEqual(brief["session"], "session-1")
+        self.assertNotIn("event_note", brief["resume"])
+        self.assertNotIn("argv", brief)
         self.assertTrue(waitctl.stop_daemon(self.socket_path)["ok"])
         self.process.communicate(timeout=2)
         self.assertEqual(self.process.returncode, 0)
@@ -135,8 +171,7 @@ class WaitServiceTest(unittest.TestCase):
         listing = self.request("list")
         self.assertIn(watch_id, [watch["watch_id"] for watch in listing["watchers"]])
         self.goal("activate-wait", "--id", "deploy", "--watch-id", watch_id)
-        followed = self.request("follow", watch_id=watch_id, timeout=5)
-        self.assertEqual(followed["result"]["event"], "exited")
-        self.assertEqual(followed["result"]["exit_code"], 0)
+        followed = self.follow_brief(watch_id)
+        self.assertEqual(followed["result"], {"event": "exited", "exit_code": 0, "label": "deployment"})
         self.goal("wake", "--id", "deploy", "--event-id", watch_id, "--event", "exited")
         self.assertEqual(self.goal("show")["nodes"]["deploy"]["status"], "running")

@@ -101,8 +101,6 @@ class WakeDelivery:
 
     async def _attempt(self, args: argparse.Namespace, result: dict[str, object], cwd: str, timeout: float) -> str:
         message = runtime.resume_instruction(args)
-        if result.get("event") == "watcher_failed":
-            message += "; event=watcher_failed"
         try:
             command = self._notification_command(args, message)
         except runtime.NotificationUnavailable as exc:

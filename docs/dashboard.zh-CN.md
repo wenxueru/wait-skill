@@ -107,7 +107,7 @@ Goal 的暂停和取消不终止已运行的 Agent 或外部作业。页面操�
 - 状态接口、SSE 和操作接口使用 URL 中的会话范围。一个系统用户共用默认 waitd；会话范围是筛选，不是身份认证。独立状态文件隔离任务，共用文件即共同控制。
 - Goal/Loop 命令按模式串行，watcher 并发执行，事件投递到所属会话。
 
-需要手动接续时，使用 `start -- --session ID --no-notify ...` 或 `loop -- init --session ID --no-notify ...`，保留会话归属并关闭自动唤醒。通过 `waitctl follow ID --timeout SECONDS` 阻塞等待，再按模式正常处理事件，包括 Loop 的 `begin`/`complete`。
+需要手动接续时，使用 `start -- --session ID --no-notify ...` 或 `loop -- init --session ID --no-notify ...`，保留看板中的任务并关闭自动唤醒。运行 `waitctl follow WATCH_ID --timeout SECONDS --brief`，再按[唤醒流程](../SKILL.zh-CN.md#唤醒消息)处理。
 
 ## 应用预览与远程访问
 

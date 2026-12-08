@@ -107,7 +107,7 @@ Goal pause/cancellation does not terminate running agents or external jobs. Page
 - HTTP state, SSE and actions use the URL's session. One OS user shares a default waitd; session scope is a filter, not an authentication boundary. Separate state files isolate tasks; shared files share control.
 - Goal/Loop commands are serialized by mode; watcher programs run concurrently and deliver to their owning session.
 
-For deliberate manual continuation, use `start -- --session ID --no-notify ...` or `loop -- init --session ID --no-notify ...`. These retain session visibility and disable automatic resume turns. Block on `waitctl follow ID --timeout SECONDS`, then continue the mode's normal event handling, including Loop `begin`/`complete`.
+For manual continuation, use `start -- --session ID --no-notify ...` or `loop -- init --session ID --no-notify ...` to keep the task visible without automatic turns. Run `waitctl follow WATCH_ID --timeout SECONDS --brief` and follow the [resume workflow](../SKILL.md#resume-messages).
 
 ## App preview and remote access
 

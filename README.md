@@ -67,7 +67,7 @@ $wait loop Every 10 minutes for 2 hours: inspect deployment/api and report chang
 $wait goal Ship the API. Split implementation and tests; finish after tests and health checks pass.
 ```
 
-While the agent is idle, local `waitd` checks state, saves results, and delivers events. The owning agent then verifies the current state and continues.
+While the agent is idle, local `waitd` checks state and sends a short wake message. The owning agent acknowledges it and delegates follow-up by default when subagents are available. [Resume workflow](SKILL.md#resume-messages)
 
 ## Dashboard
 
@@ -86,9 +86,9 @@ Task commands also return a scoped `dashboard_url`. See [dashboard docs](docs/da
 ## Event delivery
 
 - **Codex** wakes the original app-server session. A saved event waits for the same endpoint to return if it goes offline. See [Codex delivery](docs/clients.md#delivery-and-recovery).
-- **Claude Code** uses a native background `follow` task in the owning conversation. See [Claude Code setup](docs/clients.md#claude-code).
+- **Claude Code** runs `follow --brief` as a native background task in the owning conversation. See [Claude Code setup](docs/clients.md#claude-code).
 
-Use read-only waiting programs with a deadline. Store credentials in the environment. The owning agent verifies the result and current state before continuing.
+Use read-only waiting programs with a deadline. Store credentials in the environment.
 
 ## Development
 
@@ -96,29 +96,13 @@ Use read-only waiting programs with a deadline. Store credentials in the environ
 
 | Location | Responsibility |
 | --- | --- |
-| `src/` entry points | CLI, installer, waiting-program API, and shared subprocess worker |
-| `src/wait/tasks/` | Goal and Loop state engines |
-| `src/wait/service/` | Watcher supervision, wake delivery, and dashboard HTTP service |
+| `src/` | CLI, worker dispatch, installer, and the polling API |
+| `src/wait/tasks/` | Goal graph and commands, Loop state and commands |
+| `src/wait/service/` | Watcher lifecycle, subprocesses, and wake delivery |
 | `src/wait/clients/` | Client delivery adapters |
-| Shared `src/wait/` modules | Runtime, service identity, and loopback address policy |
-| `src/wait/dashboard/` | Shared task views, pure task/navigation models, appearance, interaction controllers, and bundled graph layout |
-| `agents/openai.yaml` | Skill name, icons, brand color, and default prompt |
-| `tests/` | Tests mirror source layers; `integration/` covers processes and documentation |
-
-```text
-src/wait/
-  dashboard/
-    app.mjs          View composition
-    models/          State, relationships, links
-    controls/        Filters, sessions, viewport, help
-    graph/           Dagre layout
-    styles.css       Shared appearance
-assets/
-  brand/             SVG marks
-  vendor/            Bundled dependencies
-```
-
-`WaitDaemon` supervises watchers and saves their state. `WakeDelivery` handles send attempts, retry times, and receipts. The dashboard uses the service for reads and actions. Goal state types live in `tasks/schema.py`.
+| `src/wait/dashboard/` | Dashboard HTTP API, task views, layout, and controls |
+| `runtime.py`, `protocol.py`, `storage.py` under `src/wait/` | Watch configuration, Unix socket protocol, and state persistence |
+| `tests/` | Tests by component. `dashboard/` covers HTTP and browser modules. `integration/` covers the service, installation, and docs. |
 
 ```mermaid
 classDiagram

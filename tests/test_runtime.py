@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests import SRC
-from wait import runtime
+from wait import runtime, storage
 
 
 class RuntimeTest(unittest.TestCase):
@@ -29,12 +29,12 @@ class RuntimeTest(unittest.TestCase):
                     raise missing
                 real_replace(source, destination)
 
-            clock = mock.Mock(wraps=runtime.time, sleep=mock.Mock())
+            clock = mock.Mock(wraps=storage.time, sleep=mock.Mock())
             with (
-                mock.patch.object(runtime.os, "replace", side_effect=replace),
-                mock.patch.object(runtime, "time", clock),
+                mock.patch.object(storage.os, "replace", side_effect=replace),
+                mock.patch.object(storage, "time", clock),
             ):
-                runtime.atomic_write_text(path, "ready\n")
+                storage.atomic_write_text(path, "ready\n")
             self.assertEqual(path.read_text(), "ready\n")
             self.assertEqual(attempts, 2)
             clock.sleep.assert_called_once()

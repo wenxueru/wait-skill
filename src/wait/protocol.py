@@ -1,9 +1,11 @@
-"""Shared paths and compatibility identity for the wait service."""
+"""Wait service socket client, paths, and compatibility identity."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import os
+import socket
 from pathlib import Path
 
 RUNTIME_DIR = Path(f"/tmp/wait-skill-{os.getuid()}")
@@ -24,3 +26,24 @@ def source_fingerprint() -> str:
 
 
 SERVICE_FINGERPRINT = source_fingerprint()
+
+
+def request(
+    payload: dict[str, object],
+    socket_path: Path = SOCKET_PATH,
+    timeout: float = 5.0,
+) -> dict[str, object]:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(timeout)
+        client.connect(os.fspath(socket_path))
+        client.sendall((json.dumps(payload, ensure_ascii=False) + "\n").encode())
+        response = bytearray()
+        while not response.endswith(b"\n"):
+            chunk = client.recv(65536)
+            if not chunk:
+                break
+            response.extend(chunk)
+    value = json.loads(response)
+    if not isinstance(value, dict):
+        raise TypeError("waitd returned an invalid response")
+    return value

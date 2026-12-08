@@ -2,14 +2,14 @@
 
 [English](clients.md)
 
-Wait 把事件送回所属会话。唤醒消息包含事件短 ID 和完整说明。运行 `waitctl show SHORT_ID` 可查看完整 ID、日志路径和关联的 Goal 或 Loop 状态。
+Wait 把事件送回所属会话。唤醒消息包含事件短 ID 和易懂的任务摘要。运行 `waitctl show SHORT_ID --brief` 可查看完整 ID、日志路径和关联的 Goal 或 Loop 状态。去掉 `--brief` 可以查看完整记录和说明。
 
 | 客户端 | 投递方式 | 调用 |
 | --- | --- | --- |
 | Codex | 直接调用 app-server `turn/start` | `$wait`、`$wait loop`、`$wait goal` |
 | Claude Code | 原生后台 Bash 执行 `waitctl.py follow` | `/wait`、`/wait loop`、`/wait goal` |
 
-用 `--session ID` 指定所属会话，`--thread` 是兼容别名。使用 `--no-notify` 可在看板保留会话归属，再通过 `follow` 手动领取事件。
+用 `--session ID` 指定所属会话，`--thread` 是别名。使用 `--no-notify` 时，任务仍显示在看板，可用 `follow --brief` 手动领取事件。
 
 ## Codex
 
@@ -52,12 +52,12 @@ Unix 端点预检失败会返回 `notification_unavailable` 和 `query_status: n
 2. 在所属会话中，使用原生后台任务功能运行：
 
    ```bash
-   python /绝对路径/src/waitctl.py follow WATCH_ID --timeout 3600
+   python /绝对路径/src/waitctl.py follow WATCH_ID --timeout 3600 --brief
    ```
 
 3. 设置覆盖剩余等待期限的有限超时，保留后台任务 ID，结束本轮。
-4. 后台任务返回后，查看等待日志，按 Wait、Goal 或 Loop 的恢复步骤接着做。
+4. 用返回的 `watch_id` 按[唤醒处理流程](../SKILL.zh-CN.md#唤醒消息)接续。
 
-重新打开会话后，对原等待执行 `follow`。仍保留的已完成记录会立即返回。
+重新打开会话后，沿用同一条命令和等待 ID。仍保留的已完成记录会立即返回。
 
 `native_pending` 表示事件已保存，可通过 `follow` 领取。Goal 的等待锁保留到 `wake` 确认或通知期限到期。超时时，Wait 记录 `unconfirmed` 并保留事件供恢复。

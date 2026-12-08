@@ -17,7 +17,11 @@ python /path/to/wait/src/waitctl.py cancel WATCH_ID
 python /path/to/wait/src/waitctl.py daemon stop
 ```
 
-Unix socket 是 `/tmp/wait-skill-<uid>/waitd.sock`，目录权限 `0700`、registry 权限 `0600`。协议／源码指纹不匹配时返回错误，不停止现有 daemon；切换版本前应等活动 watcher 结束，再显式停止。Registry 保留活动 watcher、等待确认的 Loop 计时器和最近 256 个其他终态记录。
+Unix socket 位于 `/tmp/wait-skill-<uid>/waitd.sock`，目录权限为 `0700`，登记文件权限为 `0600`。
+
+升级后，只要协议版本匹配，`show` 和 `list` 就能读取仍在运行的 daemon。启动或修改任务还要求源码版本一致。等活动 watcher 结束后，再停止旧 daemon 切换版本。
+
+登记文件保留活动 watcher、等待确认的 Loop 计时器和最近 256 个其他终态记录。
 
 ## 提交 watcher
 

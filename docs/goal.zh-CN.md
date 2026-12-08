@@ -95,7 +95,7 @@ python /path/to/wait/src/waitctl.py goal -- activate-wait \
 结束轮次前按[客户端适配](clients.zh-CN.md)接好唤醒。生成的消息为：
 
 ```text
-$wait goal resume {short_id} — {event_note}
+$wait goal resume {短ID} — {任务标签}
 ```
 
 先按[唤醒恢复协议](../SKILL.zh-CN.md#唤醒消息)解析短 ID，再执行本模式的恢复步骤。
@@ -107,7 +107,7 @@ python /path/to/wait/src/waitctl.py goal -- wake --state "$GOAL_STATE" \
   --id deploy --event-id "$WATCH_ID" --event exited
 ```
 
-`wake` 让节点回到 `running`。在节点声明的范围内处理异常。已获授权但超出该范围的改动，另建修复节点。
+`wake` 记录事件并让节点回到 `running`。传入保存的事件类型，包含 `watcher_failed`。遇到这类失败时，查完整记录，确认等待程序是否已留下可用结果。按统一的唤醒流程接续；已授权但超出节点范围的改动，另建修复节点。
 
 - 验收通过后调用 `complete`。
 - 仍有外部条件未满足时登记下一次等待。
