@@ -1,8 +1,8 @@
-# `$wait loop`: Event-driven Loop mode
+# `$wait loop`: repeat a task on a timer
 
 English | [简体中文](loop.zh-CN.md)
 
-Invoke `$wait loop <interval>: <task>`; use `status|cancel <state-file>` for inspection or control. Slash-command clients use `/wait loop`. The root runs the task once, then `wait` handles the timer until the next run. Only one iteration runs at a time; the model stays idle between runs.
+Use `$wait loop <interval>: <task>` to run a task at regular intervals, or `/wait loop` in slash-command clients. The main agent runs the first iteration right away. Wait handles the timer between runs and allows only one iteration at a time. To check or stop a saved loop, use `status <state-file>` or `cancel <state-file>`.
 
 ## Lifecycle
 
@@ -17,13 +17,13 @@ flowchart LR
     waiting -->|cancel| cancelled
 ```
 
-The first iteration runs immediately. A successful `complete` either finishes the loop or creates exactly one `watch_id` for the next timer. `begin` consumes that ID before the next iteration, making duplicate wake-ups no-ops.
+A successful `complete` either finishes the loop or schedules the next timer with one `watch_id`. Before running the next iteration, record that timer event with `begin` so a duplicate wake-up cannot run the task again.
 
-The user may be away during any iteration. Avoid proactive questions and interactive question tools; use reasonable defaults for reversible choices within the saved task and authorization.
+The user may be away when the timer fires. For reversible choices, use reasonable defaults within the saved task and its authorization so the iteration can run unattended.
 
 ## Running example
 
-Check this branch's CI every ten minutes, at most four times and for no longer than one hour:
+This example checks the current branch's CI every ten minutes, up to four times in one hour.
 
 ```bash
 python /path/to/wait/src/waitctl.py loop -- init \
@@ -51,9 +51,9 @@ WATCH_ID=WATCH_ID_FROM_COMPLETE
 # complete has registered the next timer through the service.
 ```
 
-After each timer registration, set up event delivery using the saved watch ID and the [client adapter](clients.md), then end the turn.
+After registering each timer, use its watch ID to set up delivery before ending the turn. [Client setup](clients.md)
 
-When the timer fires, the service sends `$wait loop resume {short_id} — {task label}`. Resolve the ID using the [resume protocol](../SKILL.md#resume-messages). When the result shows `event: exited`, `exit_code: 0`, and stdout `Ready`, acknowledge the event before running the task.
+When a timer fires, the service sends `$wait loop resume {short_id} — {task label}`. Look up the full watch ID and result. If the event is `exited`, the exit code is `0`, and stdout is `Ready`, acknowledge the timer with `begin` before running the task. [How to resume](../SKILL.md#resume-messages)
 
 ```bash
 python /path/to/wait/src/waitctl.py loop -- begin \
@@ -61,7 +61,9 @@ python /path/to/wait/src/waitctl.py loop -- begin \
   --event-id "$WATCH_ID"
 ```
 
-After `begin`, skip duplicate events and stop if the returned status is `completed` (the deadline has passed). Otherwise delegate the iteration by default and have the root call `complete` after verifying the outcome. If the brief result shows stdout `Expired`, run:
+Skip the iteration if `begin` reports a duplicate or returns `completed` because the deadline has passed. For a new iteration, delegate by default. The main agent verifies the outcome and calls `complete`.
+
+If the timer reports `Expired` in stdout, end the loop with `expire`.
 
 ```bash
 python /path/to/wait/src/waitctl.py loop -- expire \
@@ -71,23 +73,23 @@ python /path/to/wait/src/waitctl.py loop -- expire \
 
 ## State and limits
 
-Without `--state`, `init` creates `/tmp/.wait-loop/<project-name>-<path-hash>/loop-<id>.json` and returns its canonical path. The closest Git root identifies the project. On macOS, the returned path may use `/private/tmp`.
+If you omit `--state`, `init` creates `/tmp/.wait-loop/<project-name>-<path-hash>/loop-<id>.json` using the nearest Git root. Use the full path from the response. On macOS it may start with `/private/tmp`.
 
-Use `waitctl loop` to manage the loop through `waitd`; `worker.py loop` also works as a standalone state engine. The saved file survives service restarts and records the task, client/session, remote endpoint, schedule, phase, watch ID, run summaries, and event history. Delivery and stop conditions are fixed at `init`:
+Use `waitctl loop` to manage the loop through `waitd`. For direct access to the state file, use `worker.py loop`. The file survives service restarts and records the task, client and session, endpoint, schedule, watch ID, current phase, and run history. Set delivery and stop conditions at initialization.
 
 - `--label` sets the summary in wake messages and defaults to `loop timer`. The full `--task` stays in the loop state.
 - `--duration` limits the complete loop and defaults to 24 hours.
 - `--max-iterations` optionally limits successful iterations.
-- `--remote` is optional and Codex-only. An explicit value is passed to every timer watcher; omission uses the default app-server control socket.
+- `--remote` sets the Codex endpoint for every timer. If omitted, the timers use the default app-server control socket.
 
-After `complete`, the service registers `worker.py loop due --wait` with a deadline of `next_run_at` plus 60 seconds. Loop state saves its path and remote endpoint before registration, so daemon recovery can restore a missing timer without repeating the iteration. Every timer receives the same notification preflight as a standalone wait. Its log is stored beside loop state and named with the watch ID.
+After `complete`, the service registers `worker.py loop due --wait` with a deadline 60 seconds after `next_run_at`. Wait saves the state path and endpoint before registering the timer so it can restore a missing timer after a restart, without repeating the previous iteration. Timers go through the same delivery checks as a standalone wait. Their logs sit next to the state file and include the watch ID in the filename.
 
 ## Recovery and cancellation
 
 - `show --state FILE` reads current state.
-- `cancel --state FILE` prevents future iterations. Ownership validation stops its active timer during execution or before a notification retry.
+- `cancel --state FILE` prevents future iterations. An active timer exits when it checks whether it still belongs to the loop, either while waiting or before a delivery retry.
 - If an iteration fails or is interrupted, inspect its state and evidence before retrying. Apply and verify authorized fixes in the same iteration. A blocked iteration stays `running` with no next timer. Report the blocker and state-file path so the loop can resume from that iteration.
-- Run `waitctl loop -- show --state FILE` to reconcile timer registration. A missing registry entry is recreated with the saved watch ID. An interrupted program is not replayed. For `timeout`, `start_failed`, `interrupted`, or a delivery failure, inspect `waitctl show WATCH_ID` and its log before resuming. Read `due --state FILE --watch-id ID` once to verify the timer; call `begin` only for `Ready`, or `expire` for `Expired`.
+- Run `waitctl loop -- show --state FILE` to restore any missing timer registration using the saved watch ID. Wait leaves interrupted programs for you to inspect. After a timeout, startup error, interruption, or delivery failure, start with `waitctl show WATCH_ID` and the timer log. Then run `due --state FILE --watch-id ID` once. Call `begin` for `Ready` or `expire` for `Expired`.
 - For a Goal monitor, pass `--goal-state FILE --goal-node ID` to `init`. The service reports these links in goal responses and cancels the monitor when its goal is no longer open or its node finishes. Timer ownership and `begin` also check the link.
 
 Timer events do not grant authority for external mutations performed by the repeated task. Re-check current state and existing authorization on every iteration.

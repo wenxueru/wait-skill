@@ -2,11 +2,11 @@
 
 [简体中文](waitd.zh-CN.md)
 
-`waitctl` talks to one local `waitd`, which owns watcher processes, deadlines, locks, logs, and delivery. Goal and Loop state commands use the same service; commands of each state type are serialized and bounded to 30 seconds. Agents own query logic and acceptance.
+`waitctl` sends commands to the local `waitd`. The daemon runs watchers, enforces deadlines, manages locks and logs, and delivers events. It also runs Goal and Loop commands one at a time per mode, with a 30-second limit per command. The agent decides what to check and whether the result meets the task's requirements.
 
 ## Service lifecycle
 
-`start`, `goal`, and `loop` start the service on demand. Manual controls:
+`start`, `goal`, and `loop` start the service when needed. Use these commands to manage the service and inspect individual watches.
 
 ```bash
 python /path/to/wait/src/waitctl.py daemon start
@@ -19,7 +19,7 @@ python /path/to/wait/src/waitctl.py daemon stop
 
 The Unix socket is `/tmp/wait-skill-<uid>/waitd.sock`. Its directory uses mode `0700` and the registry uses `0600`.
 
-`show` and `list` can read a running daemon with the same protocol version after an upgrade. Starting or changing work also requires matching source. To switch the running daemon, stop it after active watches finish.
+`show` and `list` can read an older daemon after an upgrade if the protocol version still matches. Starting or editing tasks also requires matching source. Let active watches finish before stopping the old daemon to switch versions.
 
 The registry keeps active watches, Loop timers awaiting acknowledgement, and the latest 256 other terminal records.
 
@@ -29,29 +29,29 @@ The registry keeps active watches, Loop timers awaiting acknowledgement, and the
 waitctl.py start -- <watcher options> -- <waiting program and arguments>
 ```
 
-The client verifies the record, held lock while active, spawned program, delivery state, and finite deadline before returning success. It cancels startup that cannot be verified within five seconds. A fast program may finish before the response. Program spawn failure leaves a terminal record and diagnostic log, and releases the lock. Use the [Wait workflow](wait.md#workflow) for a complete submission example.
+Before reporting success, `waitctl` checks that the record is readable, the waiting program started, and any active watcher holds its lock. The response also includes the delivery status and deadline. If startup cannot be verified within five seconds, `waitctl` cancels the watch. A short-lived program may finish before the response arrives. If the program fails to start, the daemon saves a failure record and diagnostic log and releases the lock. See the [Wait workflow](wait.md#workflow) for a complete example.
 
 | Response field | Meaning |
 | --- | --- |
-| `watch_id`, `log_file`, `lock_file` | Durable identity and evidence; generated for standalone waits unless overridden |
-| `watcher` | Current watcher lifecycle state |
-| `query: verified` | Program startup was observed |
-| `delivery` | Client-specific readiness, not business acceptance; see [clients](clients.md) |
-| `session`, `deadline` | Owning conversation and finite program deadline |
+| `watch_id`, `log_file`, `lock_file` | Watch ID and paths to the log and lock. Generated for standalone waits unless provided. |
+| `watcher` | Current watch status |
+| `query: verified` | The waiting program started |
+| `delivery` | Whether the session can receive events. [Client delivery](clients.md) |
+| `session`, `deadline` | Session to notify and the program's deadline |
 
-Coordination paths resolve from the submitter's directory. Program argv after the inner `--` stays unchanged and runs without an implicit shell. Timeout/cancellation terminate its whole process group. Legacy `--ready` / `--terminal` status matching belongs in a [waiting program](wait.md#waiting-program-contract), not watcher options.
+Relative state, log, and lock paths are resolved from the working directory used to submit the watch. Wait passes the arguments after the second `--` directly to the program without invoking a shell. A timeout or cancellation stops the whole process group. Move status checks that used `--ready` or `--terminal` into the [waiting program](wait.md#waiting-program-contract).
 
 ## Persistence and recovery
 
 Wait writes the result log before the registry. A watcher failure can reference the existing log through `durable_result`. See the [result contract](wait.md#results) for event fields and output limits.
 
-After a restart, active records include `recovered_at` and `recovery_action`. Wait resumes from the saved phase.
+After a restart, active watches pick up from their last saved phase. Their records show `recovered_at` and `recovery_action`.
 
 | Saved state | Recovery |
 | --- | --- |
 | Program never started | Start it within the original deadline. |
-| Program was running and its result log matches | Use the saved result to finish the watch or deliver its original event. |
-| Program started and its result is missing | Record `interrupted` for review. |
+| Program had started and its result log matches this watch | Use the saved result to finish the watch or deliver its original event. |
+| Program had started but no result was saved | Record `interrupted` for review. |
 | Event pending, busy, or offline | Continue delivery from the saved result and retry time. |
 | Delivery was `attempting` | Record `unconfirmed`. Check the original conversation before another wake. |
 | Delivery already accepted | Finish the watch or wait for the Goal acknowledgement. |
@@ -61,6 +61,6 @@ Finished watches release their locks. If Goal `check` reports `orphaned_wait`, r
 
 ## Watcher failures
 
-A saved `watcher_failed` result follows the [client delivery rules](clients.md). If saving an attempt fails, Wait records the storage error in the daemon log and holds the result in memory. A connected Claude Code `follow` can still read it. External wake delivery requires a saved attempt.
+A saved `watcher_failed` result follows the usual delivery process. If Wait cannot save a delivery attempt, it logs the storage error and keeps the result in memory. A running Claude Code `follow` can still read it. Wait saves the attempt before sending an external notification. [Client delivery](clients.md)
 
 Use `show SHORT_ID` and the original conversation to inspect the result and any delivery evidence. Then follow the [resume steps](../SKILL.md#resume-messages).

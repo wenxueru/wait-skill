@@ -3,8 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>Wait for events. Resume with context.</strong><br>
-  External waits, bounded loops, and durable task graphs for agents.
+  Let your agent pick up where it left off when a job finishes, a service is ready, or a timer expires.
 </p>
 
 <p align="center">
@@ -15,17 +14,19 @@
 
 ## Install
 
-Requires Python 3.11 or newer with pip. Install on the host that runs `waitd`.
+Install Wait on the machine that will run the checks. It needs Python 3.11 or later and pip.
+
+If you're upgrading a running installation, let its active waits finish and stop the old daemon before replacing the files. [Service lifecycle](docs/waitd.md#service-lifecycle)
 
 ### From skills.sh
 
-This install command requires Node.js.
+This command requires Node.js.
 
 ```sh
 npx skills add wenxueru/wait-skill --skill wait
 ```
 
-Open a new session and ask the agent to set up Wait, or follow [Python setup](#python-setup) yourself.
+Then open a new session and ask your agent to set up Wait. You can also set up [the Python environment](#python-setup) yourself.
 
 ### From GitHub
 
@@ -34,14 +35,13 @@ git clone https://github.com/wenxueru/wait-skill.git /path/to/wait-skill
 python /path/to/wait-skill/src/install_skill.py
 ```
 
-- The installer downloads pinned Python libraries into this skill only. Run Wait with the same Python used to install it.
-- Default destination: `${CODEX_HOME:-~/.codex}/skills/wait`. For another client, pass `--destination /path/to/client/skills/wait`.
-- Installation replaces packaged files, removes old nested skills and matching `wait-goal` / `wait-loop` symlinks, and keeps no backups. Unrelated sibling directories remain.
-- Reload the client after installing. Let an older daemon's watches finish before [stopping it to switch versions](docs/waitd.md#service-lifecycle).
+- Use the same Python to install and run Wait. The installer puts the pinned libraries inside the skill directory.
+- The default destination is `${CODEX_HOME:-~/.codex}/skills/wait`. To install for another client, pass `--destination /path/to/client/skills/wait`.
+- The installer replaces the packaged files in place and removes the old nested skills and their `wait-goal` or `wait-loop` symlinks. Reload the client after installation.
 
 ### Python setup
 
-After installing through a skill manager or plugin directory, use Python 3.11 or newer on macOS or Linux. Point `WAIT_SKILL_DIR` at the installed directory that contains `SKILL.md`.
+Use this setup on macOS or Linux if a skill manager or plugin supplied the skill files. Set `WAIT_SKILL_DIR` to the installed directory containing `SKILL.md`.
 
 ```sh
 WAIT_SKILL_DIR=/path/to/installed/wait
@@ -49,29 +49,29 @@ python3 -m venv "$HOME/.cache/wait-skill/venv"
 "$HOME/.cache/wait-skill/venv/bin/python" -m pip install -r "$WAIT_SKILL_DIR/src/requirements.txt"
 ```
 
-Run the packaged `src/waitctl.py` with that interpreter. For automatic wake delivery, check the session's [Codex app-server connection](docs/clients.md#codex).
+Use the virtual environment's Python to run `src/waitctl.py`. For Codex to resume automatically, check its [app-server connection](docs/clients.md#codex).
 
 ## Usage
 
 | Mode | Use it for |
 | --- | --- |
-| [Wait](docs/wait.md) | One external event |
-| [Loop](docs/loop.md) | A repeated check or task with a time limit |
-| [Goal](docs/goal.md) | Dependent tasks with acceptance and resumable progress |
+| [Wait](docs/wait.md) | Resume when an external condition is met |
+| [Loop](docs/loop.md) | Repeat a check or task on a schedule, up to a limit |
+| [Goal](docs/goal.md) | Track dependencies, progress, and what counts as done across turns |
 
 ```text
-$wait Wait for deployment/api to become Ready; stop if it becomes Failed.
+$wait Wait for deployment/api to become Ready. Stop if it becomes Failed.
 
 $wait loop Every 10 minutes for 2 hours: inspect deployment/api and report changes.
 
-$wait goal Ship the API. Split implementation and tests; finish after tests and health checks pass.
+$wait goal Ship the API. Track implementation and testing separately. Finish when tests and health checks pass.
 ```
 
-While the agent is idle, local `waitd` checks state and sends a short wake message. The owning agent acknowledges it and delegates follow-up by default when subagents are available. [Resume workflow](SKILL.md#resume-messages)
+`waitd` runs the check while the agent is idle. When the check finishes, the agent confirms the event and usually hands follow-up to a subagent if one is available. [How work resumes](SKILL.md#resume-messages)
 
 ## Dashboard
 
-Use the Python interpreter and skill path from your installation. For the default GitHub installation, run this in the owning session.
+The dashboard opens to the session that owns the tasks. Run this from that session if you installed to `~/.codex/skills/wait`. For other installations, use your skill path and Python interpreter.
 
 ```sh
 python ~/.codex/skills/wait/src/waitctl.py dashboard --session "$CODEX_THREAD_ID"
@@ -81,12 +81,12 @@ python ~/.codex/skills/wait/src/waitctl.py dashboard --session "$CODEX_THREAD_ID
 - Filter by status, sort by duration, and inspect dependencies or loop history.
 - Switch language or theme in **Settings**. The default is English and light mode.
 
-Task commands also return a scoped `dashboard_url`. See [dashboard docs](docs/dashboard.md) for controls and remote access.
+Task commands also return a session-specific `dashboard_url`. [Dashboard controls and remote access](docs/dashboard.md)
 
 ## Event delivery
 
-- **Codex** wakes the original app-server session. A saved event waits for the same endpoint to return if it goes offline. See [Codex delivery](docs/clients.md#delivery-and-recovery).
-- **Claude Code** runs `follow --brief` as a native background task in the owning conversation. See [Claude Code setup](docs/clients.md#claude-code).
+- **Codex** receives the event in the original app-server session. If the endpoint goes offline, Wait keeps the event on disk and retries when that endpoint is reachable. [Codex delivery](docs/clients.md#delivery-and-recovery)
+- **Claude Code** receives the event through a background `follow --brief` task in the original conversation. [Claude Code setup](docs/clients.md#claude-code)
 
 Use read-only waiting programs with a deadline. Store credentials in the environment.
 
@@ -113,7 +113,7 @@ classDiagram
   LoopStore --> LoopState : loads
 ```
 
-Install the Python dependencies in a development environment, then run the checks from the repository root:
+From the repository root, run the checks in your Python development environment.
 
 ```sh
 python -m pip install -r src/requirements.txt
@@ -128,11 +128,11 @@ Run `python -m scripts.package_plugin` from the repository root to build the des
 
 ## Related work
 
-`$wait goal` is an independent implementation and copies no code from these projects. Its direct influences are:
+`$wait goal` was implemented independently and draws on ideas from these projects.
 
-- [MACU](https://arxiv.org/abs/2606.01533) ([code](https://github.com/kohjingyu/multi-agent-computer-use)): centralized scheduling, dynamic DAGs, bounded parallel dispatch, and durable graph history. `$wait goal` adds cross-turn suspension and external event wake-ups.
-- [DynTaskMAS](https://arxiv.org/abs/2503.07675): dispatching dependency-ready tasks and passing dependency-scoped context. `$wait goal` routes all communication through the root agent.
-- [Atomic Task Graph](https://arxiv.org/abs/2607.01942): explicit node input/artifact contracts, append-only events, and retained retry attempts.
+- MACU uses a central scheduler, adjusts dependencies as work progresses, limits parallel dispatch, and keeps a record of the graph's history. [Paper](https://arxiv.org/abs/2606.01533) · [Code](https://github.com/kohjingyu/multi-agent-computer-use)
+- DynTaskMAS dispatches tasks once their dependencies are ready and passes along the relevant context. In `$wait goal`, the main agent relays those messages. [Paper](https://arxiv.org/abs/2503.07675)
+- Atomic Task Graph specifies each node's inputs and artifacts, appends events to the history, and keeps a record of retry attempts. [Paper](https://arxiv.org/abs/2607.01942)
 
 ## License
 

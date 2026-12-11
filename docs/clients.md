@@ -2,12 +2,12 @@
 
 [简体中文](clients.zh-CN.md)
 
-Wait sends events back to the conversation that owns them. A wake message includes the short event ID and a plain-language task summary. Run `waitctl show SHORT_ID --brief` for the full ID, log path, and associated Goal or Loop state. Omit `--brief` to inspect the full watch record and note.
+Wait sends each event to the session specified when the watch was submitted. The message includes a short event ID and a task summary. Run `waitctl show SHORT_ID --brief` to find the full ID, log path, and any linked Goal or Loop state. For the full record and its note, run `waitctl show SHORT_ID`.
 
 | Client | Delivery | Invocation |
 | --- | --- | --- |
 | Codex | Direct app-server `turn/start` | `$wait`, `$wait loop`, `$wait goal` |
-| Claude Code | Native background Bash running `waitctl.py follow` | `/wait`, `/wait loop`, `/wait goal` |
+| Claude Code | Background Bash task running `waitctl.py follow` | `/wait`, `/wait loop`, `/wait goal` |
 
 Use `--session ID` for the owning conversation. `--thread` remains an alias. With `--no-notify`, the task stays on the dashboard and you can retrieve the event manually with `follow --brief`.
 
@@ -20,12 +20,12 @@ Submit with `--client codex --session ID`. Wait records the selected app-server 
 | `--remote` | Endpoint | Submission check |
 | --- | --- | --- |
 | Omitted or `unix://` | `$CODEX_HOME/app-server-control/app-server-control.sock` (`CODEX_HOME` defaults to `~/.codex`) | WebSocket upgrade before the waiting program starts |
-| `unix:///absolute/path` | Explicit app-server control socket | Same check |
+| `unix:///absolute/path` | App-server control socket at that path | WebSocket upgrade before the waiting program starts |
 | `ws://host:port` or `wss://host:port` | Explicit WebSocket server | Recorded as configured, then checked on delivery |
 
-A Unix preflight failure returns `notification_unavailable` with `query_status: not_started`. Use the app-server control socket for local delivery and reserve `~/.codex/ipc/ipc.sock` for Desktop IPC.
+If the Unix socket check fails, submission fails with `notification_unavailable` and the log records `query_status: not_started`. Use the app-server control socket for local delivery. Desktop uses `~/.codex/ipc/ipc.sock` for its own communication.
 
-For an authenticated endpoint, export the token in the daemon environment and pass `--resume-arg=--remote-auth-token-env=VARIABLE_NAME`. Keep the token value in the environment.
+If the endpoint requires a token, export it in the daemon's environment and pass the variable name with `--resume-arg=--remote-auth-token-env=VARIABLE_NAME`.
 
 ### Delivery and recovery
 
@@ -33,31 +33,31 @@ For an authenticated endpoint, export the token in the daemon environment and pa
 
 | Delivery state | What happens |
 | --- | --- |
-| Busy or offline before `turn/start` | Keep the result and next retry time. Resume delivery with the same event ID, including after a daemon restart. |
+| Busy or offline before `turn/start` | Wait saves the result and retry time. It keeps the same event ID across retries and daemon restarts. |
 | `started` | The app-server returned a turn ID. The root agent checks the event and accepts the task result separately. |
 | `unconfirmed` | A lost reply, timeout, unexpected helper exit, or interrupted send leaves delivery unconfirmed. Check the original conversation before another wake. |
 | Legacy `queued` | The previous adapter accepted the event for delivery. Check the original conversation to see whether it was processed. |
 
-The retry delay grows to at most five minutes. Explicit rejections count toward the default limit of 12 attempts. Busy and offline results remain pending outside that limit. Each Codex attempt has a default timeout of 60 seconds. Before each attempt, Wait checks cancellation and Goal or Loop ownership.
+Wait increases the delay between retries up to five minutes. By default, it stops after 12 explicit rejections. A busy session or an offline endpoint leaves the event pending without counting against that limit. Each Codex attempt times out after 60 seconds by default. Before sending, Wait checks for cancellation and confirms that any linked Goal or Loop still owns the watch.
 
-After delivery, the root agent uses Goal `wake` or Loop `begin` to handle the event. A Goal watcher keeps its lock until acknowledgement or the wake acknowledgement deadline. See the [app-server lifecycle](https://learn.chatgpt.com/docs/app-server) for transport details.
+After delivery, the root agent acknowledges a Goal event with `wake` or starts a ready Loop iteration with `begin`. A Goal watcher holds its lock while waiting for acknowledgement, up to the acknowledgement deadline. For transport details, see the [app-server lifecycle](https://learn.chatgpt.com/docs/app-server).
 
 ### Desktop closed and remote execution
 
-Run `waitd` on the execution host and point it at the owning app-server. Desktop can stay closed while those services are running. If Desktop also stops the app-server, pending events stay on disk and delivery resumes when the same endpoint returns. Approvals and Desktop-only tools can still require the user.
+Run `waitd` on the host that runs the waiting program and connect it to the app-server for that session. Wait can deliver events with Desktop closed as long as both services are running. If closing Desktop stops the app-server, Wait keeps pending events on disk and retries when the same endpoint is reachable. You may still need to open Desktop for approvals or tools that run there.
 
 ## Claude Code
 
 1. Submit with `--client claude --session ID` and keep the watch ID.
-2. Run this command through the owning session's native background-task feature:
+2. Run this command as a background Bash task in the same session.
 
    ```bash
    python /absolute/path/src/waitctl.py follow WATCH_ID --timeout 3600 --brief
    ```
 
-3. Set a finite timeout that covers the remaining watcher deadline, keep the native task ID, and end the turn.
-4. Use the returned `watch_id` to follow the [resume workflow](../SKILL.md#resume-messages).
+3. Choose a finite timeout long enough to reach the watch deadline. Keep the background task ID, then end the turn.
+4. When the command returns, use its `watch_id` to resume the task. [Resume workflow](../SKILL.md#resume-messages)
 
-After reopening a conversation, use the same command and watch ID. A retained completed record returns immediately.
+If you reopen the conversation, run the same command with the same watch ID. If the watch already finished and its record is still available, the command returns immediately.
 
 `native_pending` means the event is saved and ready for `follow`. A Goal watch keeps its lock until `wake` acknowledges the event or the notification deadline expires. On expiry, Wait saves `unconfirmed` and retains the event for recovery.

@@ -1,27 +1,27 @@
-# `$wait goal`: durable objectives
+# `$wait goal`: save and resume a task graph
 
 English | [简体中文](goal.zh-CN.md)
 
-The root persists a task dependency graph, accepts each result, and verifies the original objective. Invoke only when requested or resuming a saved goal. Use `$wait goal <objective>`, `status <state-file>`, or user-requested `pause|cancel <state-file>`; slash-command clients use `/wait goal`.
+Goal is for work with dependencies and results to verify. The main agent saves the task graph so work can resume in a later turn. Use `$wait goal <objective>` when the user asks for a Goal or wants to resume one. Slash-command clients use `/wait goal`. Use `status <state-file>` to check progress and use `pause` or `cancel` on request.
 
 ## Workflow
 
-1. `init` saves the objective and returns `state_file`. Add bounded nodes with dependencies, inputs, allowed writes, required artifacts, and acceptance checks. Dependencies must already exist and the graph must remain acyclic.
-2. On start, resume and before dispatch, run `show`, `check`, and `ready`; respect user edits, pauses and cancellation. Use the [dashboard](dashboard.md) to view and maintain the DAG. When native Todo is available, synchronize node IDs and final verification after state mutations succeed. A checklist is not acceptance evidence.
-3. `start` local/external nodes before acting. For agent nodes, `prepare-agent`, include its dispatch token in the assignment, dispatch once, then attach the runtime ID with `start --dispatch-token ... --agent-id ...`. Prefer independent, separately verifiable work with non-overlapping writes; keep tightly coupled work with one agent.
-4. Verify results before `complete`; record failures with `fail` and discoveries with `add --reason`. Only the root changes the graph/shared Todo. Children report evidence, artifacts, changes, and questions only to the root; they neither communicate with each other nor create agents.
-5. Continue while ready work, returned results, or objective verification remain. For live children, block on runtime completion/attention events that reach this session. For external state, use the handshake below. Before ending an unfinished goal, confirm a wake source or record a concrete blocker, user pause, or cancellation.
-6. When all nodes complete, check the original request again. Add missing work; otherwise persist acceptance evidence with `verify`, then `finish` and complete the final Todo item.
+1. Run `init` and keep the returned `state_file`. Give each node a clear task, dependencies, inputs, allowed write paths, required artifacts, and acceptance checks. Add dependencies before the nodes that use them and keep the graph acyclic.
+2. Run `show`, `check`, and `ready` at startup, after resuming, and before assigning work. Honor edits, pauses, and cancellations. After saving a change, sync node IDs and final verification to the client's Todo if there is one. Keep the evidence used to verify the results. [Dashboard](dashboard.md)
+3. Call `start` before working on a local or external node. For an agent node, call `prepare-agent` and include the returned token when you assign the task. Dispatch once, then record the child's ID with `start --dispatch-token ... --agent-id ...`. Parallelize work that can be verified separately and writes to different paths. Keep tightly coupled tasks with one agent.
+4. Verify the result before calling `complete`. Use `fail` to record a failure and `add --reason` to record newly discovered work. The main agent updates the graph and shared Todo. Children send evidence, artifacts, changes, and questions only to the main agent. Leave communication and further delegation to the main agent.
+5. Keep working while tasks are ready, results need review, or the goal needs verification. When waiting on a running subagent, use runtime events that reach this session. For an external task, prepare and activate a wait as shown below. Before ending the turn with work still open, confirm what will wake the session or record what is blocking progress, paused, or cancelled.
+6. Once all nodes are complete, check the original request again. Add any missing work. When the objective is met, save the evidence with `verify`, call `finish`, and complete the final Todo item.
 
-The user may be away. Resolve reversible choices within existing authorization; do not proactively ask questions or open interactive tools. When essential input or authority is missing, preserve the blocker and state-file path, complete other authorized work, then end for user recovery. Never infer new authority from a watcher event.
+The user may be away. Keep the work non-interactive and make reversible choices within the original authorization. If progress depends on input or permission you do not have, record the blocker and state-file path, finish other authorized work, and leave the saved goal for the user to resume. Use the original request to determine which actions are authorized after a watcher event.
 
 ## State model
 
-Default state lives at `/tmp/.wait-goal/<project-name>-<path-hash>/goal-<id>.json`. The nearest Git root scopes the project; the hash isolates same-named checkouts. Retain the canonical `state_file` (`/tmp` may appear as `/private/tmp` on macOS), or pass `--state` to override it.
+By default, Goal saves state at `/tmp/.wait-goal/<project-name>-<path-hash>/goal-<id>.json`. The project comes from the nearest Git root, and the path hash keeps same-named checkouts separate. Keep the returned `state_file` path. On macOS it may start with `/private/tmp`. Pass `--state` to choose another location.
 
 | State | Values / rules |
 | --- | --- |
-| Goal status | `open`, `paused`, `completed`, `cancelled`; the last two are terminal |
+| Goal status | `open`, `paused`, `completed`, `cancelled`. The last two are terminal. |
 | Node kind | `local` root work, bounded `agent` work, or `external` state |
 | Node status | `pending`, `dispatching`, `running`, `waiting`, `completed`, `failed`, `cancelled` |
 | Derived activity | `idle`, `ready`, `dispatching`, `running`, `waiting`, `orphaned_wait`, `blocked`, `awaiting_verification`, `verified` |
@@ -38,13 +38,13 @@ flowchart LR
     failed -->|retry| pending
 ```
 
-`ready` releases nodes only after all dependencies complete. Unknown write scopes serialize against other work; path conflicts are conservatively case-insensitive; explicit read-only nodes do not conflict. An unresolved `dispatching` node freezes the whole frontier until reconciled, preventing duplicate children after uncertain dispatch.
+`ready` lists nodes whose dependencies have finished and that can run safely. A node with unknown write paths can run alongside read-only work and runs separately from other writers. Path comparison ignores case. If a `dispatching` node still needs to be reconciled, no new node is listed as ready. This prevents duplicate subagents.
 
-Mutations lock the state, validate, append an event, and atomically replace the file. Failed commands persist nothing; an exact duplicate `wake` does not alter `updated_at`. Current validated state is authoritative; `events` records its history.
+When a command changes state, it locks the file, validates the change, appends an event, and replaces the file atomically. Failed commands save no changes. An exact duplicate `wake` leaves `updated_at` alone. Use the current state to decide what to do and `events` to see how it got there.
 
 ## Commands
 
-Examples run from the user's project; replace `/path/to/wait` with the skill installation:
+Run the examples from the user's project directory and replace `/path/to/wait` with the skill's installation path.
 
 ```bash
 python /path/to/wait/src/waitctl.py goal -- init \
@@ -62,24 +62,24 @@ python /path/to/wait/src/waitctl.py goal -- complete --state "$GOAL_STATE" \
   --id test --summary "All tests passed" --artifact test-report
 ```
 
-`--input NAME=DEPENDENCY_ID` binds a named input to a direct dependency. Declare `--read-only` or repeated `--write-path`; omitted scope is unknown. `complete` requires every `--expects-artifact` value to be supplied as `--artifact`. `add --before PENDING_ID --reason TEXT` inserts discovered work before a pending successor.
+`--input NAME=DEPENDENCY_ID` names an input from a direct dependency. Declare `--read-only` or list each write path with a separate `--write-path`. If neither is set, the write scope is unknown. Pass each artifact declared with `--expects-artifact` to `complete` as `--artifact`. Use `add --before PENDING_ID --reason TEXT` for newly discovered work that must run before a pending node.
 
 | Commands | Purpose |
 | --- | --- |
-| `show`, `check`, `ready`, `events` | State/activity, scheduling issues, safe frontier, history |
-| `edit --id ID --title TEXT --depends-on ID --acceptance TEXT` | Replace a pending node's title, dependencies and acceptance; the last two flags repeat and clear their lists when omitted |
-| `prepare-agent --id ID` | Reserve dispatch; retain returned token |
+| `show`, `check`, `ready`, `events` | View state and progress, scheduling issues, nodes ready to run, or event history |
+| `edit --id ID --title TEXT --depends-on ID --acceptance TEXT` | Replace a pending node's title, dependencies, and acceptance checks. Repeat the last two flags for multiple values or omit them to clear their lists. |
+| `prepare-agent --id ID` | Reserve dispatch and keep the returned token |
 | `start --id ID --dispatch-token TOKEN --agent-id AGENT` | Attach the child already created for that token |
 | `abort-agent --id ID --dispatch-token TOKEN` | Release a reservation only after proving no child is live or terminating it |
 | `fail --id ID --summary TEXT` | Record failure and clear the wait |
 | `retry --id ID` | Archive a failed attempt and reset the original node to pending |
-| `pause`, `resume`, `cancel` | Apply user control; pause/cancel do not forcibly stop external jobs or children |
+| `pause`, `resume`, `cancel` | Control scheduling at the user's request. To forcibly stop a running job or child, use its own controls. |
 
-All commands above take `--state FILE`. Cancellation marks unfinished nodes cancelled, retaining completed/failed nodes and prepared dispatch tokens for reconciliation. Retry changes scheduler state only; it grants no external retry or deployment authority.
+All commands above take `--state FILE`. Cancellation marks unfinished nodes as cancelled and keeps completed or failed nodes and prepared dispatch tokens for recovery. `retry` resets the node in the graph. Check the original authorization before retrying an external operation or deployment.
 
 ## External waits
 
-First start the external node and prepare a [read-only waiting program](wait.md). Write an `event_note` describing the next action, then submit and activate:
+First start the external node and prepare a read-only program. Write an `event_note` that tells the agent what to do when it wakes, then submit and activate the wait. [Waiting program](wait.md)
 
 ```bash
 python /path/to/wait/src/waitctl.py goal -- wait --state "$GOAL_STATE" \
@@ -90,43 +90,41 @@ python /path/to/wait/src/waitctl.py goal -- activate-wait \
   --state "$GOAL_STATE" --id deploy --watch-id "$WATCH_ID"
 ```
 
-`wait` generates the identity and coordination paths, submits the watcher, and verifies its startup receipt. Before activation, the node remains `running` with wait phase `prepared`; the service holds the lock without starting the program. `activate-wait` makes it `waiting` and starts execution. The response includes `watch_id`, `log_file`, and `activation_deadline`. Without a program, `wait` only prepares and returns `start_argv` for manual submission.
+`wait` creates the watch ID and file paths, submits the watcher, and checks its startup receipt. The response includes `watch_id`, `log_file`, and `activation_deadline`. At this point the node is still `running` and the wait is `prepared`. The service holds the lock until `activate-wait` moves the node to `waiting` and starts the program. If you omit the program, use the returned `start_argv` to submit the prepared wait manually.
 
-Connect the [client wake path](clients.md) before ending the turn. The generated message is:
+Confirm the client can receive the wake message before ending the turn. [Client setup](clients.md)
 
 ```text
 $wait goal resume {short_id} — {task label}
 ```
 
-Resolve the short ID using the [resume protocol](../SKILL.md#resume-messages).
-
-Read the result, validate its ID, and record the actual event:
+Look up the full watch ID and check the saved result. Pass the event you actually received to `wake`. [How to resume](../SKILL.md#resume-messages)
 
 ```bash
 python /path/to/wait/src/waitctl.py goal -- wake --state "$GOAL_STATE" \
   --id deploy --event-id "$WATCH_ID" --event exited
 ```
 
-`wake` records the event and returns the node to `running`. Use the saved event type, including `watcher_failed`. For that event, check the full record for any program result saved before the watcher failed. Follow the shared resume workflow and add a repair node for authorized changes outside the node's scope.
+`wake` records the event and moves the node back to `running`. If the event is `watcher_failed`, read the full record for a result the program may have saved earlier. Add a separate repair node for authorized changes outside the original node's scope.
 
 - Use `complete` when the node passes its acceptance checks.
 - Register another wait when an external condition is still pending.
 - Use `fail` to record an unresolved failure.
 
-The watcher holds its lock until acknowledgement or the wake-ack deadline. See CLI `--help` for accepted events.
+The watcher holds its lock until the event is acknowledged or the acknowledgement deadline passes. Run `wake --help` for the event types it accepts.
 
-Long waits requiring health checks can use `loop init --goal-state FILE --goal-node ID`; [Loop](loop.md) describes ownership and cancellation.
+If a long wait needs periodic health checks, attach a loop with `loop init --goal-state FILE --goal-node ID`. [Loop](loop.md)
 
 ## Recovery
 
-- `dispatching`: reconcile the saved token with runtime agents; attach the existing child instead of spawning another. Use guarded `abort-agent` only after resolving the child.
-- `running`: finish local work, activate a prepared external wait, or block for a live child event.
-- `waiting`: confirm watcher ownership and delivery, then suspend. A live process alone does not prove a wake path.
-- `orphaned_wait`: `check` found no watcher holding the recorded lock. Inspect the original watch and run `abort-wait --state FILE --id ID --watch-id CURRENT_ID`, then prepare again on the same node. This also handles failed/interrupted preparation; the ID guard protects newer waits.
-- `blocked`: preserve the dependency and required decision; do not silently retry external work. If retry is authorized, use the failed original node so successors remain connected.
-- `awaiting_verification` / `verified`: verify the original objective / finish it.
+- **`dispatching`** Match the saved token to a running subagent and attach it to the node. If no child is live or the child has been stopped, release the reservation with `abort-agent` and the token.
+- **`running`** Finish local work, activate a prepared external wait, or wait for the subagent's next event.
+- **`waiting`** Confirm that the watcher still belongs to the node and that the session can receive its event before suspending.
+- **`orphaned_wait`** No watcher is holding the lock on record. Check the original wait, run `abort-wait --state FILE --id ID --watch-id CURRENT_ID`, then prepare a new wait on the same node. Use the same steps if preparation failed or was interrupted. The watch ID check protects any newer wait.
+- **`blocked`** Record the dependency and the decision needed. If an external retry is authorized, reuse the failed node so dependent work stays connected.
+- **`awaiting_verification` or `verified`** Verify the original objective or finish the goal, respectively.
 
-An invalidated or cancelled goal watcher exits during ownership checks or before notification retries. Recovery preserves node IDs, dispatch tokens, watch IDs, and evidence; it does not invent permission.
+If a Goal wait is invalidated or cancelled, its watcher exits the next time it checks ownership or before retrying delivery. Keep node IDs, dispatch tokens, watch IDs, and evidence when resuming. Use the original request to check what remains authorized.
 
 ## Finish
 
@@ -134,7 +132,7 @@ An invalidated or cancelled goal watcher exits during ownership checks or before
 python /path/to/wait/src/waitctl.py goal -- verify --state "$GOAL_STATE" \
   --summary "The original request is satisfied" --check "tests passed" --check "health is Ready"
 python /path/to/wait/src/waitctl.py goal -- finish --state "$GOAL_STATE" \
-  --summary "Release completed; tests and health checks passed"
+  --summary "Release completed. Tests and health checks passed."
 ```
 
-`verify` rejects empty graphs or incomplete nodes. `finish` requires saved verification. Completed nodes/goals retain a nonempty result and completion timestamp; the state and verification evidence are not automatically deleted.
+`verify` requires at least one node and all nodes complete. `finish` requires saved verification. Completed nodes and goals retain a result and completion time. The state file and evidence remain available after completion.

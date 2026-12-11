@@ -6,33 +6,36 @@ description: Wait for external events and resume work, run bounded loops, or man
 
 # Wait
 
-Use a read-only program to observe external state. `waitd` saves the result and wakes the owning agent. Resolve scripts from this installation and run them in the user's project directory.
+Have a read-only program check the external condition. `waitd` saves the result and wakes the agent in the original session. Use scripts from this installation and run them from the user's project directory.
 
-Use a Python 3.11+ interpreter with this installation's dependencies. For first use after installation by a skill manager or plugin directory, follow [Python setup](README.md#python-setup). A setup-only request ends after checking readiness.
+Run Wait with Python 3.11 or later and the dependencies for this installation. If a skill manager or plugin installed the files, follow [Python setup](README.md#python-setup) before first use. If the user only asks for setup, verify that Wait is ready and report the result.
 
 ## Choose a mode
 
 | Request | Read |
 | --- | --- |
-| `$wait <condition>` — one external condition | [Wait](docs/wait.md) |
-| `$wait loop <interval>: <task>` — bounded repetition | [Loop](docs/loop.md) |
-| `$wait goal <objective>` — a persistent task graph | [Goal](docs/goal.md) |
-| View Wait, Loop and DAG for the current session | [Dashboard](docs/dashboard.md) |
+| Wait for a condition with `$wait <condition>` | [Wait](docs/wait.md) |
+| Repeat a task with `$wait loop <interval>: <task>` | [Loop](docs/loop.md) |
+| Track an objective with `$wait goal <objective>` | [Goal](docs/goal.md) |
+| View this session's waits, loops, and goals | [Dashboard](docs/dashboard.md) |
 
-Use `/wait` on slash-command clients. Enter Goal only when requested or resuming a saved goal; a long wait may use a bounded Loop for periodic health checks. Read the selected mode and the [client adapter](docs/clients.md).
+Use `/wait` on clients that invoke skills with slash commands. Use Goal when the user requests it or when resuming a saved goal. During a long wait, you can use a Loop with a stop condition to check health periodically. Read the guide for the mode you choose and the [delivery instructions for your client](docs/clients.md).
 
 ## Start a wait
 
-1. Set a finite timeout. Use `--label` for a concise, plain-language summary that makes sense on its own. Save follow-up steps, acceptance checks, and recovery details in the single-line `event_note`.
+1. Set a timeout. Write a short, self-contained task summary in `--label`. Put follow-up steps, acceptance checks, and recovery details in the single-line `event_note`.
 2. Submit the waiting program and verify startup. `waitd` manages deadlines, locks, logs, and delivery.
-3. Verify the wake path before ending the turn. Codex uses the owning app-server. Claude Code needs a native background `follow --brief` task. Desktop can close while `waitd` and app-server stay running on the execution host. To handle events manually, use `--no-notify` with the owning session and block on `follow --brief`.
+3. Before ending the turn, check that the result can reach the original session.
+   - Codex uses that session's app-server. You can close Desktop as long as `waitd` and app-server stay running on the host.
+   - Claude Code needs a `follow --brief` task running in the client's background.
+   - For manual follow-up, keep the session ID, pass `--no-notify`, and wait on `follow --brief`.
 
 ## Visualization
 
-- **Maintain tasks, not the page.** waitd derives the dashboard from normal Wait/Loop/Goal state. Do not author HTML, maintain page summaries, or add page-specific bookkeeping.
-- **Link meaningful updates.** Include `[Dashboard](ACTUAL_URL)` when first sharing a task or reporting a substantive change in its progress, state, result or blocker. Callback handling alone does not require a link if nothing changed. Ordinary replies and unchanged status reports need no repeated link; provide it when the user asks.
-- **Use the owning session's URL.** Prefer the command's `dashboard_url`; otherwise obtain it with `dashboard --session CURRENT_SESSION_ID`. Reuse the panel and a known working forwarded origin, preserving the full query. Use `--all-sessions` only when requested. If no usable link is available, explain why; do not invent one or substitute a demo.
-- **Respect page controls.** They update the same task state: reread before dispatch and honor user edits, pause and cancellation. No extra acknowledgement is needed. For [preview or SSH access](docs/dashboard.md#app-preview-and-remote-access), keep active waitd running rather than restarting it to obtain a link.
+- **Update the task state.** `waitd` builds the dashboard from Wait, Loop, and Goal records. The dashboard needs no hand-written HTML, summaries, or separate records.
+- **Share the link with real updates.** Include `[Dashboard](ACTUAL_URL)` when introducing a task, when its progress, status, result, or blocker changes, and when the user asks.
+- **Link to the right session.** Use the returned `dashboard_url` or run `dashboard --session CURRENT_SESSION_ID`. Reuse the panel and any working forwarded address, keeping all query parameters. Use `--all-sessions` only on request. If you can't get a working link, say why.
+- **Honor changes made in the dashboard.** Its controls update the same task records. Read them again before dispatching work and honor edits, pauses, and cancellations. The controls need no separate acknowledgement. Leave any active `waitd` running when setting up a [preview or SSH connection](docs/dashboard.md#app-preview-and-remote-access).
 
 ## Resume messages
 
@@ -40,15 +43,17 @@ Use `/wait` on slash-command clients. Enter Goal only when requested or resuming
 $wait [goal|loop] resume <short-id> — <task label>
 ```
 
-The message shows the first eight characters of the event ID and a task summary that makes sense on its own. Keep detailed instructions and evidence in the watch record, linked task state, or logs.
+The message shows the first eight characters of the event ID and a readable task summary. Keep detailed instructions and evidence in the watch record, linked task state, or logs.
 
-1. **Root checks and acknowledges.** Run `python /path/to/wait/src/waitctl.py show ID --brief`. Use the full ID and saved task state to verify ownership, dismiss stale or duplicate events, and acknowledge as required by the mode. Use a longer ID from `list` if the prefix is ambiguous. For a paused Goal, record the current event and defer follow-up until it resumes. Honor cancellations.
-2. **One subagent handles follow-up by default.** Use fresh context when supported. Pass the full ID, working directory, task state or node, and authorized scope. The subagent uses `show ID` to read the full note and follows the saved references for instructions, acceptance checks, and evidence. It verifies live state and rechecks for pause or cancellation before making changes. For ongoing work, diagnose failures or stalls and verify authorized fixes. For notification-only work, verify the result. Return the outcome, changes, evidence locations, and blockers.
-3. **Root accepts the outcome.** In the same turn, recheck task state and acceptance evidence. Record completion, preserve the blocker, or open the next wait. Check the original operation before retrying. Report the outcome to the user and keep details with the evidence. Handle the work directly when delegation is unavailable, the user requests it, or the event needs only acknowledgement.
+1. **The main agent checks the event.** Run `python /path/to/wait/src/waitctl.py show ID --brief`. Check the full ID against the saved task, skip stale or duplicate events, and acknowledge according to the mode's guide. If the prefix is ambiguous, get a longer ID from `list`. For a paused Goal, record the current event and continue when the Goal resumes. Honor cancellations.
+2. **Default to one subagent for follow-up.** Give it the full ID, working directory, task state or node, and authorized scope. Use a fresh context if available.
 
-If interrupted after acknowledgement, rejoin any active subagent. Otherwise check the recorded effects before resuming unfinished work.
+   The subagent runs `show ID` and follows the saved references for instructions, acceptance checks, and evidence. It checks live state and looks for a pause or cancellation before making changes. For ongoing work, it diagnoses failures or stalls and verifies any authorized fixes. For notification-only work, it checks the result. It reports the outcome, changes, evidence, and any blockers.
+3. **The main agent verifies the result.** Check the task state and acceptance evidence in the same turn. Record completion, note what is blocking progress, or set up the next wait. Before retrying, find out what happened to the original operation. Tell the user the outcome and keep supporting details with the evidence. Handle follow-up directly if no subagent is available, the user asks you to, or the event just needs acknowledgement.
+
+If work stops after acknowledgement, reconnect to any subagent that's still running. If none is running, check what already happened before picking up the unfinished work.
 
 ## Inspect and recover
 
-- `status` inspects saved state. Goal supports user-requested `pause|resume|cancel`; Loop supports `cancel`.
+- For a status request, use `waitctl show ID` for a watch, `waitctl goal -- show --state FILE` for a Goal, or `waitctl loop -- show --state FILE` for a Loop. At the user's request, a Goal can be paused, resumed, or cancelled. A Loop can be cancelled.
 - Read [service operations](docs/waitd.md) for daemon management and recovery. Keep credentials out of arguments, state, logs, and notifications.

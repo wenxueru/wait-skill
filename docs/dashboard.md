@@ -2,43 +2,43 @@
 
 ## Open your session
 
-After [installing Wait](../README.md#install) on the execution host, pass the current conversation's session ID:
+[Install Wait](../README.md#install) on the host where your tasks run. Pass the conversation's session ID to get its dashboard URL.
 
 ```sh
 python /path/to/wait/src/waitctl.py dashboard --session "$AGENT_SESSION_ID"
 ```
 
-Open the returned HTTP URL; `src/wait/dashboard/index.html` needs the service and cannot be opened as a `file://` page. Add `&view=graph` to open the map directly.
+Open the returned HTTP URL in your browser. The dashboard gets its data from `waitd`. To start in the map view, append `&view=graph` to the URL.
 
-The page defaults to English and light mode. **Settings** changes language and appearance; preferences belong to this browser address, including its port.
+Use **Settings** to change the language or theme. The default is English in light mode. The browser saves your choices separately for each host and port.
 
 ## Session scope
 
-| Header choice | Shows |
+| Session menu | Shows |
 | --- | --- |
-| **Current session** | The original session from the opened URL |
-| A session ID | Only that session's Waits, Loops and Goals |
-| **All sessions** | Every registered task on this waitd |
+| **Current session** | The session from the original link |
+| A session ID | Only the Waits, Loops and Goals in that session |
+| **All sessions** | Every task registered with this `waitd` |
 
-- Open the picker to load known session IDs and task counts; search by ID. Other sessions' task content stays outside the selected state and event stream.
-- Switching preserves the active tab and list/map view, clears task focus, and keeps a route back to the original session.
-- `dashboard` uses `CODEX_THREAD_ID` or an explicit `--session`. An unscoped URL shows no tasks; `--all-sessions` opts into the machine-wide view.
-- `dashboard --state /absolute/path/goal.json` registers a saved DAG and uses its owner when no session was selected. Never infer ownership from recent tasks or tabs.
+Open the session menu to load session IDs and task counts. You can search by ID. Switching sessions keeps the task tab and list or map view but clears the selected task. Choose **Current session** to return to the original session.
 
-The session summary links directly to the first task that needs attention. Expand **More to review** for the rest. Events waiting for a connection are shown as one count.
+The `dashboard` command uses `--session` or reads `CODEX_THREAD_ID`. To register a saved Goal, use `dashboard --state /absolute/path/goal.json`. If neither of the session settings is present, the command uses the owner saved in the Goal. Use `--all-sessions` for a machine-wide view. A bare dashboard URL shows an empty task view.
+
+The session summary links to the first task that needs attention. Expand **More to review** to see the rest. The summary shows a separate count for events waiting for the connection to return.
 
 ## Share updates
 
-- Wait/Loop/Goal commands return a `dashboard_url` focused on their session, task and node. Keep its full query and reuse a working forwarded address.
-- Share the link on first task presentation, substantive progress/state/result/blocker changes, or user request. Ordinary replies and unchanged callbacks need no repeated link.
+When a Wait, Loop or Goal command returns a `dashboard_url`, use it to link to the task. The link selects the session and task, along with a Goal node when available. If you are forwarding the dashboard, keep the full query string when you replace the address.
+
+Share the link when you first hand over a task, when there is a meaningful update to its progress, status, result or blocker, or when the user asks for it.
 
 ## Task views
 
-| View | Records and details | Map |
+| Tab | List and details | Map |
 | --- | --- | --- |
-| **Waits** | Independent and parent-owned watchers; query, delivery, result and full event note | Recorded Goal/Loop ownership and known Goal dependencies |
-| **Loops** | Iteration, schedule, deadline and run history | Parent Goal and one recurring Loop card |
-| **Goals** | DAG nodes, acceptance criteria, results and final verification | Actual task dependencies |
+| **Waits** | Standalone and linked waits, with query and delivery status, results and the full event note | Parent Goal or Loop and any recorded Goal dependencies |
+| **Loops** | Current iteration, schedule, deadline and run history | Parent Goal and a card for each Loop |
+| **Goals** | Nodes, acceptance criteria, results and final verification | Dependencies between tasks |
 
 The dashboard opens on **Waits**. Tab counts show current Waits, active Loops and open or paused Goals.
 
@@ -47,92 +47,89 @@ The dashboard opens on **Waits**. Tab counts show current Waits, active Loops an
 | Scope | Records |
 | --- | --- |
 | **Current tasks** (default) | Work in progress or waiting to continue, including events awaiting delivery |
-| **Needs attention** | Unresolved failures and delivery results that need review |
+| **Needs attention** | Unresolved failures and delivery results to check |
 | **History** | Ended tasks and events their parent has handled or replaced, newest first |
-| **All tasks** | Every retained record in the selected session and task view |
+| **All tasks** | Every retained record in that session and tab |
 
-- Scope counts show how many records each scope contains. Switching sessions preserves the scope. Switching task tabs starts at **Current tasks**.
-- Search by title or ID. Select multiple statuses to match any of them. The scope expands to **All tasks** when matches span scopes. Choose **All tasks** in the status menu to clear that filter.
-- Records move between scopes as work progresses. Available history follows [waitd retention](waitd.md#service-lifecycle).
+Each scope shows a count. Switching sessions keeps the scope. Changing tabs resets it to **Current tasks**. A task's scope can change as it progresses. Available history follows the [waitd retention rules](waitd.md#service-lifecycle).
+
+Search by title or ID. You can select several statuses to include tasks that match any of them. The scope changes to **All tasks** if the matches span more than one scope. To clear the status filter, choose **All tasks** in the status menu.
 
 ## List and details
 
-| Column | Content |
+| Column | What to look for |
 | --- | --- |
-| **Dependencies / Parent task** | Recorded task links; None when no relationship exists |
-| **Next step** | Original event note, or `—`; never inferred from results |
-| **Status** | Task-specific meaning on hover, focus or tap |
-| **Duration / Updated** | Descending → ascending → default; unknown values last |
+| **Dependencies / Parent task** | Links to the recorded relationships, or **None** |
+| **Next step** | The original event note, or `—` |
+| **Status** | Hover, focus or tap for an explanation specific to that task type |
+| **Duration / Updated** | Click to cycle through descending, ascending and default order. Unknown values sort last. |
 
-- Task links open the exact record in its scope and support new tabs. Unavailable targets appear as plain text.
-- Select a task to see its notes, timing, result, and related tasks. Use the parent Goal or Loop to control owned watchers.
-- In Wait details, **Wake status** shows a retry time, confirmed delivery, or a reason to review the original chat. Open **Details** for the event ID, log, and delivery record.
-- Live updates retain filters, sort and editable drafts. Live duration sorting preserves focus.
+Task links open the exact record and work in a new tab. An unavailable record is shown as plain text. Select a task to see its notes, timing, result and related tasks. To control a linked wait, open its parent Goal or Loop.
+
+In Wait details, **Wake status** shows the next retry, confirmed delivery or why you should check the original conversation. Expand **Details** for the event ID, log and delivery record.
+
+Live updates keep your filters, sort order and drafts. When sorting by duration moves a row, keyboard focus stays where you left it.
 
 ## Timing
 
-- Duration emphasizes the current running or waiting phase; details also show total lifetime, including waits. Timers update locally each second, without network polling or agent turns.
-- Goal node execution restarts its phase clock on a handled wake while retaining the original total start. Wait lifetime starts at submission; Loop lifetime starts at initialization and its phase clock follows iteration/schedule events.
-- Terminal times stop counting. Missing records show Not started or `—`; timestamps use the browser's timezone and show their full value on hover.
+The **Duration** column shows how long the current phase has lasted when that timing is available. The details also show the total time, including waits. The browser updates elapsed time every second.
+
+A Goal node gets a new phase start time when its wake is handled. The total still counts from the original start. A Wait starts counting at submission. A Loop starts at initialization, and its phase changes as iterations run or get scheduled.
+
+The clock stops when the record ends. Missing values show **Not started** or `—`. Timestamps use the browser's time zone. Hover over one to see the full value.
 
 ## Map controls
 
-- The map keeps recorded dependencies and current Loop timers with the displayed tasks. Context nodes are inspectable and excluded from task counts. Independent Waits appear separately.
-- Dagre reduces crossings. Goal filters dim other nodes within the selected scope. Wait and Loop maps fit the relationships of matching tasks.
-- Zoom with the slider, +/−, Ctrl + scroll or trackpad pinch. Drag anywhere, including nodes, with mouse, touch or pen to pan; ordinary scrolling also pans. A tap/click selects a node, while dragging does not.
-- Panning works even when the map fits and survives live updates. **Fit** recenters it; **100%** restores natural size. With the map focused, use `+`/`−`, `0` for 100%, or `f` to fit.
-- Loop timers fold into their owner card: round, interval/next run, latest result and matching timer/failure counts.
-- Loop details show five recent completed iterations and a collapsed timer history linking to original Wait records. Filters still count original records; no state is deleted.
-- Map instructions and relationship explanations are under **?** (hover, focus or tap); task notes and results remain complete.
-- Assets are bundled locally; no CDN or page maintenance by the agent is needed.
+- The map shows recorded dependencies and current Loop timers. You can open a node that appears to explain a relationship, though it is outside the filtered task count. Independent waits have their own nodes.
+- Filters dim other nodes in a Goal map. Wait and Loop maps adjust to show the relationships of matching tasks. Dagre lays out the graph to reduce crossings.
+- Drag from anywhere on the map or scroll to move it. Click or tap a node to open its details. Zoom with the slider, the **+** and **−** buttons, Ctrl + scroll or a trackpad pinch.
+- **Fit** centers and scales the full map. **100%** restores its original size. With the map focused, use `+` or `-` to zoom, `0` for 100%, or `f` to fit. You can still pan after fitting, and live updates keep your position.
+- A Loop card groups its timers and shows the round, interval or next run, latest result and counts of matching and failed timers. Loop details show the last five completed iterations, plus a timer history that expands to link to the original Wait records. Filters still count those records individually.
+- Open **?** for help with the controls and connections. Select a task to see its full notes and results.
 
 ## Change tasks
 
 | Control | Effect |
 | --- | --- |
-| Add a DAG node | Save its title, kind, dependencies, acceptance criteria and read/write scope |
-| Edit a pending node | Replace its title, dependencies and acceptance criteria |
-| Retry a failed node | Return it to pending; the agent still checks whether retrying external work is authorized |
-| Pause/resume a Goal | Stop/allow new dispatch |
-| Cancel a Goal | Mark unfinished nodes cancelled; preserve completed results |
-| Cancel a Wait / Loop | Stop the waiting program / prevent future loop iterations |
+| Add a DAG node | Save its title, type, dependencies, acceptance criteria and read/write scope |
+| Edit a pending node | Change its title, dependencies and acceptance criteria |
+| Retry a failed node | Set it back to pending. The agent checks the user's authorization before retrying external work. |
+| Pause or resume a Goal | Stop or allow new dispatches |
+| Cancel a Goal | Cancel unfinished nodes and keep completed results |
+| Cancel a Wait | Stop its waiting program |
+| Cancel a Loop | Prevent future iterations |
 
-Goal pause/cancellation does not terminate running agents or external jobs. Page controls update saved state; send a chat message when you need immediate agent action.
+Pausing or cancelling a Goal leaves any running agent or external job in place. Page controls change the saved task state. Send a message in the conversation if you need the agent to act right away.
 
 ## How the agent and page cooperate
 
-- Use normal Wait/Loop/Goal commands. waitd derives the page; agents do not write HTML, maintain page summaries or perform extra acknowledgements.
-- CLI and page controls share task state and command queues. Reread before dispatch and respect user edits, pause and cancellation.
-- SSE pushes changes without model polling or starting new model turns.
-- HTTP state, SSE and actions use the URL's session. One OS user shares a default waitd; session scope is a filter, not an authentication boundary. Separate state files isolate tasks; shared files share control.
-- Goal/Loop commands are serialized by mode; watcher programs run concurrently and deliver to their owning session.
+- Use Wait, Loop and Goal commands to update the records that feed the dashboard. Reread the records before dispatching work so you see edits, pauses and cancellations made from the page.
+- The browser loads bundled assets and receives changes over server-sent events (SSE). Live updates run independently of agent turns.
+- The dashboard API uses the session in the URL for task state, the event stream and actions. Each OS user shares a default `waitd`. Session selection filters tasks. Use separate state files for independent tasks.
+- Goal and Loop commands each run in their own queue. Watchers can run in parallel and deliver events back to their owning conversations.
 
-For manual continuation, use `start -- --session ID --no-notify ...` or `loop -- init --session ID --no-notify ...` to keep the task visible without automatic turns. Run `waitctl follow WATCH_ID --timeout SECONDS --brief` and follow the [resume workflow](../SKILL.md#resume-messages).
+For manual continuation, pass the session ID and `--no-notify` to `start` or `loop -- init`. The task stays on the dashboard. Run `waitctl follow WATCH_ID --timeout SECONDS --brief` to collect the event and follow the [resume workflow](../SKILL.md#resume-messages).
 
 ## App preview and remote access
 
-The server binds `127.0.0.1`. App preview or SSH forwarding may map it to another loopback hostname and port. Keep all original query parameters, including session, mode, focus, node and view.
-
-For a known mapped address:
+The server listens on `127.0.0.1`. An app preview or SSH tunnel can expose that port at a different loopback address. Once forwarding is in place, run the command with `--base-url` to print a link for your browser. It replaces the host and port in the output and keeps the URL query.
 
 ```sh
 python /path/to/wait/src/waitctl.py dashboard --session "$AGENT_SESSION_ID" --base-url http://localhost:63671
 ```
 
-`--base-url` changes the printed URL only; it preserves the query and does not create forwarding or reconfigure waitd.
-
-For SSH, local and remote ports may differ. This forwards local port 63671 to the remote dashboard's port 35857:
+For example, if the dashboard listens on port 35857 on `HOST`, run SSH from your local machine to forward it to port 63671.
 
 ```sh
 ssh -N -L 127.0.0.1:63671:127.0.0.1:35857 HOST
 ```
 
-Then open `http://localhost:63671/` with the original query, or generate the scoped URL with `--base-url` above.
+Open `http://localhost:63671/` with the original query string. That keeps the session, task, node and view selected in the original link.
 
-- Use HTTP with `localhost`, `127.0.0.1` or `[::1]`; explicit ports must be 1–65535.
-- When `Origin` is present, its scheme, hostname and effective port must match the request URL.
-- There is no multi-user authentication; keep forwarding listeners on loopback.
+- Use HTTP with `localhost`, `127.0.0.1` or `[::1]`. Explicit ports must be between 1 and 65535.
+- If a request sends an `Origin` header, it must match the URL's scheme, host and effective port.
+- Keep the forwarding listener on loopback. Anyone who can reach it can use the dashboard controls.
 
 ## Updating a running installation
 
-Keep active waitd running when repairing preview access. A version mismatch leaves it untouched: use its matching installation until active watchers finish, then follow the [service lifecycle](waitd.md#service-lifecycle) to switch versions.
+When repairing preview access, keep the current `waitd` running while it has active watchers. If the client reports a version mismatch, use the installation that matches the running service. Once its watches finish, follow the [service lifecycle](waitd.md#service-lifecycle) to switch versions.
