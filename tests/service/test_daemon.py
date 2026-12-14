@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 from wait import storage
+from wait.clients import codex
 from wait.service import daemon as waitd
 from wait.service import process
 
@@ -193,11 +194,7 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("KeyError: 2", result["traceback"])
 
     async def test_watcher_failure_starts_a_codex_wake(self) -> None:
-        outcome = {"event": "exited", "exit_code": 0, "stdout": "", "stderr": ""}
-        with (
-            patch.object(self.daemon, "_execute_program", new=AsyncMock(side_effect=KeyError(2))),
-            patch.object(process, "run_program", new=AsyncMock(return_value=outcome)) as queue,
-        ):
+        with patch.object(self.daemon, "_execute_program", side_effect=KeyError(2)):
             submitted = self.daemon.submit(
                 ["--client", "codex", "--session", "thread-1", *self.watcher_argv("Ready")],
                 str(self.root),
@@ -209,11 +206,9 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(record["result"]["notification"], "started")
         self.assertEqual(json.loads(await asyncio.to_thread(Path(submitted["log_file"]).read_text))["notification"], "started")
         args, _ = waitd.runtime.parse_job_args(record["argv"])
-        self.assertEqual(queue.await_args.args[0][-1], waitd.runtime.resume_instruction(args))
+        self.assertEqual(self.server.start_turn.await_args.args[1], waitd.runtime.resume_message([args]))
 
     async def test_watcher_failure_preserves_program_log_and_notifies(self) -> None:
-        outcome = {"event": "exited", "exit_code": 0, "stdout": "", "stderr": ""}
-
         async def fail_after_result(*_args: object) -> None:
             storage.persist_result(
                 self.root / "watch.json",
@@ -221,10 +216,7 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
             )
             raise OSError(2, "registry unavailable")
 
-        with (
-            patch.object(self.daemon, "_watch", side_effect=fail_after_result),
-            patch.object(process, "run_program", new=AsyncMock(return_value=outcome)) as queue,
-        ):
+        with patch.object(self.daemon, "_watch", side_effect=fail_after_result):
             submitted = self.daemon.submit(
                 ["--client", "codex", "--session", "thread-1", *self.watcher_argv("Ready")],
                 str(self.root),
@@ -235,7 +227,7 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["notification"], "started")
         self.assertEqual(result["durable_result"]["stdout"], "Ready\n")
         self.assertEqual(json.loads((self.root / "watch.json").read_text())["event"], "exited")
-        queue.assert_awaited_once()
+        self.server.start_turn.assert_awaited_once()
 
     async def test_watcher_failure_reaches_claude_follow(self) -> None:
         with patch.object(self.daemon, "_watch", new=AsyncMock(side_effect=KeyError(2))):
@@ -264,12 +256,11 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(self.daemon, "_watch", side_effect=KeyError(2)),
             patch.object(self.daemon, "save", side_effect=save_pending_only),
-            patch.object(process, "run_program", new_callable=AsyncMock) as send,
         ):
             response = await asyncio.wait_for(follower, 2)
             await task
-        send.assert_not_awaited()
-        self.assertEqual(response["state"], "failed")
+        self.server.start_turn.assert_not_awaited()
+        self.assertEqual(self.daemon.watchers[submitted["watch_id"]]["state"], "failed")
         self.assertEqual(response["result"]["event"], "watcher_failed")
         self.assertIn("registry unavailable", response["result"]["persistence_error"])
 
@@ -286,11 +277,9 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
                 submitted.append(item)
         self.daemon.save()
         restored = waitd.WaitDaemon(self.root / "registry.json")
-        outcome = {"event": "exited", "exit_code": 0, "stdout": "", "stderr": ""}
-        with patch.object(process, "run_program", new=AsyncMock(return_value=outcome)) as queue:
-            await restored.restore()
-            await asyncio.gather(*(restored.tasks[item["watch_id"]] for item in submitted))
-        self.assertEqual(queue.await_count, 7)
+        await restored.restore()
+        await asyncio.gather(*(restored.tasks[item["watch_id"]] for item in submitted))
+        self.assertEqual(self.server.start_turn.await_count, 7)
         for item in submitted:
             record = restored.watchers[item["watch_id"]]
             self.assertEqual(record["result"]["event"], "interrupted")
@@ -310,16 +299,13 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
             )
             raise OSError(2, "registry unavailable")
 
-        with (
-            patch.object(self.daemon, "_watch", side_effect=fail_after_delivery),
-            patch.object(process, "run_program", new=AsyncMock()) as queue,
-        ):
+        with patch.object(self.daemon, "_watch", side_effect=fail_after_delivery):
             submitted = self.daemon.submit(
                 ["--client", "codex", "--session", "thread-1", *self.watcher_argv("Ready")],
                 str(self.root),
             )
             await self.daemon.tasks[submitted["watch_id"]]
-        queue.assert_not_awaited()
+        self.server.start_turn.assert_not_awaited()
         record = self.daemon.watchers[submitted["watch_id"]]
         self.assertEqual(record["phase"], "finalizing")
         self.assertEqual(record["result"]["event"], "watcher_failed")
@@ -501,8 +487,12 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
         self.root = Path(self.directory.name)
         self.daemon = waitd.WaitDaemon(self.root / "registry.json")
         preflight = patch.object(waitd.runtime, "preflight_codex_remote", return_value="unix:///test.sock")
-        preflight.start()
-        self.addCleanup(preflight.stop)
+        self.enterContext(preflight)
+        connection = self.enterContext(patch.object(codex, "AppServer", autospec=True))
+        self.server = connection.return_value.__aenter__.return_value
+        self.server.ready_thread = AsyncMock(return_value={"status": {"type": "idle"}})
+        self.server.start_turn = AsyncMock(return_value={"status": "started"})
+        self.server.batch_limit = AsyncMock(return_value=2)
 
     def watcher_argv(self, status: str) -> list[str]:
         return [
@@ -632,31 +622,8 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.daemon.tasks)
 
     async def test_codex_offline_delivery_survives_restart_without_rerunning_query(self) -> None:
-        started = asyncio.Event()
-        offline = {
-            "event": "exited",
-            "exit_code": 70,
-            "stdout": "",
-            "stderr": "notification_unavailable: cannot connect to Codex app-server",
-        }
-        available = {"event": "exited", "exit_code": 0, "stdout": '{"status":"started","turn_id":"turn-1"}', "stderr": ""}
-        offline_calls = 0
-        recovered = False
-
-        async def run(command, timeout, cwd, on_started=None):
-            nonlocal offline_calls
-            if on_started:
-                self.assertFalse(recovered, "query ran again after restart")
-                on_started(1)
-                return {"event": "exited", "exit_code": 0, "stdout": "Ready\n", "stderr": ""}
-            if recovered:
-                return available
-            offline_calls += 1
-            if offline_calls == 2:
-                started.set()
-            return offline
-
-        with patch.object(process, "run_program", side_effect=run) as execute:
+        self.server.ready_thread.side_effect = [OSError(), OSError(), {"status": {"type": "idle"}}]
+        with patch.object(process, "run_program", wraps=process.run_program) as execute:
             submitted = self.daemon.submit(
                 [
                     "--session",
@@ -671,7 +638,9 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
             )
             watch_id = submitted["watch_id"]
             task = self.daemon.tasks[watch_id]
-            await asyncio.wait_for(started.wait(), 2)
+            async with asyncio.timeout(2):
+                while self.server.ready_thread.await_count < 2:
+                    await self.daemon.changed.wait()
             self.assertFalse(task.done())
             task.cancel()
             await task
@@ -683,22 +652,20 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn("next_notification_at", record["result"])
             self.assertEqual(record["result"]["stdout"], "Ready\n")
 
-            recovered = True
             await restored.restore()
             await asyncio.wait_for(restored.tasks[watch_id], 2)
         self.assertEqual(record["result"]["event_id"], watch_id)
         self.assertEqual(record["result"]["notification"], "started")
-        self.assertEqual(execute.await_count, 4)
-        self.assertIn(watch_id[:8], execute.await_args.args[0][-1])
+        execute.assert_awaited_once()
+        self.assertIn(watch_id[:8], self.server.start_turn.await_args.args[1])
 
     async def test_codex_serializes_delivery_only_within_the_same_session(self) -> None:
         entered = {name: asyncio.Event() for name in ("first", "second", "other")}
         release = asyncio.Event()
         active = set()
 
-        async def run(command, timeout, cwd):
-            event_id = command[-1].split()[2]
-            session = command[command.index("--session") + 1]
+        async def run(session, message):
+            event_id = message.split()[2]
             self.assertNotIn(session, active)
             active.add(session)
             entered[event_id].set()
@@ -717,7 +684,7 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
             result = {"event": "exited", "event_id": event_id}
             return await self.daemon._deliver(args, result, record, asyncio.Event())
 
-        with patch.object(process, "run_program", side_effect=run):
+        with patch.object(self.server, "start_turn", side_effect=run):
             async with asyncio.timeout(2), asyncio.TaskGroup() as tasks:
                 tasks.create_task(deliver("first", "shared"))
                 await entered["first"].wait()
@@ -727,6 +694,71 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(entered["second"].is_set())
                 release.set()
         self.assertTrue(entered["second"].is_set())
+
+    async def test_busy_event_joins_new_wake_and_lost_receipt_is_not_replayed(self) -> None:
+        records = {}
+
+        async def deliver(name):
+            args, _ = waitd.runtime.parse_job_args(self.watcher_argv("Ready"))
+            args.thread = "session"
+            args.event_id = name
+            args.log_file = self.root / f"{name}.json"
+            result = {"event_id": name, "event": "exited", "notification": "pending"}
+            records[name] = result
+            record = {"watch_id": name, "cwd": str(self.root), "state": "active"}
+            return await self.daemon._deliver(args, result, record, asyncio.Event())
+
+        def lose_ack(session, message):
+            for name in ("first", "second"):
+                self.assertIn(name, message)
+                saved = json.loads((self.root / f"{name}.json").read_text())
+                self.assertEqual(saved["notification"], "attempting")
+            raise codex.Unconfirmed("lost reply")
+
+        self.server.ready_thread.side_effect = [{"status": {"type": "active"}}, {"status": {"type": "idle"}}]
+        self.server.start_turn.side_effect = lose_ack
+        async with asyncio.timeout(2):
+            first = asyncio.create_task(deliver("first"))
+            while records.get("first", {}).get("notification") != "busy_retrying":
+                await self.daemon.changed.wait()
+            self.assertEqual(await asyncio.gather(first, deliver("second")), [70, 70])
+        self.server.start_turn.assert_awaited_once()
+        self.assertEqual([entry["notification_attempts"] for entry in records.values()], [2, 1])
+        self.assertTrue(all(entry["notification"] == "unconfirmed" for entry in records.values()))
+
+    async def test_batch_rechecks_ownership_and_retries_rejected_events_individually(self) -> None:
+        cancelled = asyncio.Event()
+        loop_state = self.root / "loop.json"
+        loop_state.write_text(json.dumps({"session": "session", "status": "active", "phase": "waiting", "watch_id": "first"}))
+
+        async def limit(*_):
+            cancelled.set()
+            return 3
+
+        async def deliver(name, max_failures, cancel):
+            args, _ = waitd.runtime.parse_job_args(self.watcher_argv("Ready"))
+            args.thread = "session"
+            args.event_id = name
+            if name in {"first", "stale"}:
+                args.loop_state = loop_state
+            args.max_notification_attempts = max_failures
+            args.notification_retry_interval = 0.001
+            result = {"event_id": name, "event": "exited"}
+            return await self.daemon.delivery.deliver(args, result, str(self.root), cancel, lambda: None)
+
+        self.server.batch_limit.side_effect = limit
+        self.server.start_turn.side_effect = [codex.RpcError("rejected"), {"status": "started"}]
+        codes = await asyncio.gather(
+            deliver("first", 1, asyncio.Event()),
+            deliver("cancel", 1, cancelled),
+            deliver("stale", 1, asyncio.Event()),
+            deliver("second", 2, asyncio.Event()),
+        )
+        events = [call.args[1] for call in self.server.start_turn.await_args_list]
+        self.assertEqual(codes, [70, 76, 76, None])
+        self.assertEqual(
+            events, ["$wait resume — 2 events\n- loop first — demo\n- wait second — demo", "$wait resume second — demo"]
+        )
 
     async def test_codex_submit_reports_preflighted_channel(self) -> None:
         submitted = self.daemon.submit(
@@ -743,35 +775,60 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
         self.daemon.cancel(submitted["watch_id"])
         await self.daemon.tasks[submitted["watch_id"]]
 
-    async def test_codex_delivery_outcomes(self) -> None:
-        started = ("exited", 0)
-        rejected = ("exited", waitd.runtime.EXIT_NOTIFY_REJECTED)
-        busy = ("exited", waitd.runtime.EXIT_NOTIFY_BUSY)
-        for outcomes, status, code in (
-            ((busy, busy, started), "started", None),
-            ((rejected, rejected), "failed", 70),
-            ((("start_failed", None),), "failed", 70),
-            ((("timeout", None),), "unconfirmed", 70),
-            ((("exited", 71),), "unconfirmed", 70),
-            ((("exited", -9),), "unconfirmed", 70),
+    async def test_busy_backoff_is_shared_without_charging_early_retries(self) -> None:
+        self.server.ready_thread.return_value = {"status": {"type": "active"}}
+        records = []
+        cancellations = []
+
+        async def deliver(index):
+            args, _ = waitd.runtime.parse_job_args(self.watcher_argv("Ready"))
+            args.thread = "session"
+            args.event_id = str(index)
+            cancel = asyncio.Event()
+            cancellations.append(cancel)
+            result = {}
+            records.append(result)
+            await self.daemon.delivery.deliver(args, result, str(self.root), cancel, self.daemon.publish_change)
+
+        async with asyncio.timeout(2), asyncio.TaskGroup() as tasks:
+            for i in range(6):
+                tasks.create_task(deliver(i))
+            while len(records) < 6 or not all(r.get("notification") == "busy_retrying" for r in records):
+                await self.daemon.changed.wait()
+            deadlines = [r["next_notification_at"] for r in records]
+            tasks.create_task(deliver(6))
+            while len(records) < 7 or records[-1].get("notification") != "busy_retrying":
+                await self.daemon.changed.wait()
+            for cancel in cancellations:
+                cancel.set()
+            self.assertEqual(deadlines, [r["next_notification_at"] for r in records[:6]])
+            self.assertEqual([r["notification_attempts"] for r in records], [1] * 7)
+            self.assertEqual(self.server.ready_thread.await_count, 2)
+            self.server.start_turn.assert_not_awaited()
+
+    async def test_external_client_delivery_outcomes(self) -> None:
+        for event, exit_code, status in (
+            ("exited", 0, "completed"),
+            ("exited", 1, "failed"),
+            ("start_failed", None, "failed"),
+            ("timeout", None, "unconfirmed"),
         ):
-            with self.subTest(outcomes=outcomes):
-                args, _ = waitd.runtime.parse_job_args(self.watcher_argv("Ready"))
+            with self.subTest(event=event, exit_code=exit_code):
+                args, _ = waitd.runtime.parse_job_args([
+                    "--client",
+                    "cursor",
+                    "--session",
+                    "session",
+                    *self.watcher_argv("Ready"),
+                ])
                 args.event_id = "delivery"
-                args.thread = "session"
-                args.max_notification_attempts = 2
-                args.notification_retry_interval = 0.001
                 result = {"event_id": "delivery", "event": "exited"}
                 record = {"watch_id": "delivery", "cwd": str(self.root), "state": "active"}
-                responses = [
-                    {"event": event, "exit_code": exit_code, "stdout": "", "stderr": "", "error": "Delivery error"}
-                    for event, exit_code in outcomes
-                ]
-                with patch.object(process, "run_program", side_effect=responses) as send:
-                    self.assertEqual(await self.daemon._deliver(args, result, record, asyncio.Event()), code)
-                self.assertEqual(send.await_count, len(responses))
-                saved = json.loads(await asyncio.to_thread(args.log_file.read_text))
-                self.assertEqual(saved["notification"], status)
+                outcome = {"event": event, "exit_code": exit_code, "stdout": "", "stderr": ""}
+                with patch.object(process, "run_program", return_value=outcome):
+                    code = await self.daemon._deliver(args, result, record, asyncio.Event())
+                self.assertEqual(code, None if status == "completed" else 70)
+                self.assertEqual(json.loads(args.log_file.read_text())["notification"], status)
 
     async def test_short_wake_resolves_complete_recovery_record(self) -> None:
         argv = self.watcher_argv("Ready")
@@ -889,7 +946,7 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
             args, _ = waitd.runtime.parse_job_args(self.daemon.watchers[watch_id]["argv"])
             self.assertEqual(args.event_note, "--inspect")
             self.assertEqual(
-                waitd.runtime.resume_instruction(args),
+                waitd.runtime.resume_message([args]),
                 f"$wait loop resume {args.event_id[:8]} — --queue",
             )
             deliver.assert_awaited_once()
@@ -1019,9 +1076,8 @@ class WaitDaemonTest(unittest.IsolatedAsyncioTestCase):
                     "code": 0,
                     "result": result,
                 }
-                with patch.object(process, "run_program", new_callable=AsyncMock) as deliver:
-                    resumed, code = await self.daemon._watch(args, [], record, asyncio.Event())
-                deliver.assert_not_awaited()
+                resumed, code = await self.daemon._watch(args, [], record, asyncio.Event())
+                self.server.start_turn.assert_not_awaited()
                 self.assertEqual(code, waitd.runtime.EXIT_NOTIFY_FAILED)
                 self.assertEqual(resumed["notification"], "unconfirmed")
                 self.assertEqual(record["phase"], "finalizing")

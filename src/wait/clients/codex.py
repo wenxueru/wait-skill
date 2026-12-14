@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import time
+from collections.abc import Awaitable, Callable
 from typing import Self
 from urllib.parse import urlsplit
 
@@ -112,26 +113,39 @@ class AppServer:
                 # Delivery never answers approval, tool, or user-input requests.
                 raise OSError("app-server requested client interaction during wake delivery")
 
-
-async def wake(remote: str, session: str, message: str, timeout: float, token_env: str | None = None) -> tuple[dict, int]:
-    async with AppServer(remote, timeout, token_env) as server:
-        thread = (await server.call("thread/read", {"threadId": session}))["thread"]
+    async def read_thread(self, session: str) -> dict:
+        thread = (await self.call("thread/read", {"threadId": session}))["thread"]
         if not isinstance(thread, dict) or thread.get("id") != session:
             raise ValueError("app-server returned a different thread")
-        status = thread["status"]["type"]
-        if status == "notLoaded":
-            thread = (await server.call("thread/resume", {"threadId": session, "excludeTurns": True}))["thread"]
+        return thread
+
+    async def batch_limit(self, thread: dict) -> int:
+        """Read the target project's subagent limit on the delivery connection."""
+        if thread.get("cwd"):
+            try:
+                response = await self.call("config/read", {"cwd": thread["cwd"], "includeLayers": False})
+            except RpcError:
+                return 1
+            agents = response.get("config", {}).get("agents")
+            if isinstance(agents, dict):
+                limit = agents.get("max_concurrent_threads_per_session") or agents.get("max_threads")
+                if isinstance(limit, int) and limit > 0:
+                    return limit
+        return 1
+
+    async def ready_thread(self, session: str) -> dict:
+        thread = await self.read_thread(session)
+        if thread["status"]["type"] == "notLoaded":
+            thread = (await self.call("thread/resume", {"threadId": session, "excludeTurns": True}))["thread"]
             if not isinstance(thread, dict) or thread.get("id") != session:
                 raise ValueError("app-server resumed a different thread")
-            status = thread["status"]["type"]
-        if status == "active":
-            return {"status": "busy", "thread_id": session}, runtime.EXIT_NOTIFY_BUSY
-        if status != "idle":
-            raise RpcError(f"cannot wake thread in status {status!r}")
+        return thread
+
+    async def start_turn(self, session: str, message: str) -> dict:
         # Never override model, working directory, sandbox, approval policy, or instructions.
         # Once this request may have been sent, transport failures are ambiguous.
         try:
-            result = await server.call("turn/start", {"threadId": session, "input": [{"type": "text", "text": message}]})
+            result = await self.call("turn/start", {"threadId": session, "input": [{"type": "text", "text": message}]})
             turn = result["turn"]
             if (
                 not isinstance(turn, dict)
@@ -144,7 +158,42 @@ async def wake(remote: str, session: str, message: str, timeout: float, token_en
             raise
         except (OSError, WebSocketException, ValueError, KeyError, TypeError) as exc:
             raise Unconfirmed("Codex turn/start acknowledgement lost; inspect the original thread before retrying") from exc
-        return {"status": "started", "thread_id": session, "turn_id": turn["id"]}, 0
+        return {"status": "started", "thread_id": session, "turn_id": turn["id"]}
+
+
+PrepareMessage = Callable[[AppServer, dict], Awaitable[str | None]]
+
+
+async def wake(
+    remote: str, session: str, message: str | PrepareMessage, timeout: float, token_env: str | None = None
+) -> tuple[dict, int]:
+    async with AppServer(remote, timeout, token_env) as server:
+        thread = await server.ready_thread(session)
+        status = thread["status"]["type"]
+        if status == "active":
+            return {"status": "busy", "thread_id": session}, runtime.EXIT_NOTIFY_BUSY
+        if status != "idle":
+            raise RpcError(f"cannot wake thread in status {status!r}")
+        if callable(message):
+            message = await message(server, thread)
+            if message is None:
+                return {"status": "cancelled"}, runtime.EXIT_ACTIVATION_CANCELLED
+        return await server.start_turn(session, message), 0
+
+
+async def notify(
+    remote: str, session: str, message: str | PrepareMessage, timeout: float, token_env: str | None
+) -> tuple[int, str, str]:
+    """Use the same delivery outcomes for waitd and the standalone worker."""
+    try:
+        result, code = await wake(remote, session, message, timeout, token_env)
+    except Unconfirmed as exc:
+        return runtime.EXIT_NOTIFY_UNCONFIRMED, "", str(exc)
+    except (OSError, WebSocketException):
+        return runtime.EXIT_NOTIFY_FAILED, "", "notification_unavailable: cannot connect to Codex app-server"
+    except (ValueError, KeyError, TypeError) as exc:
+        return runtime.EXIT_NOTIFY_REJECTED, "", str(exc)
+    return code, json.dumps(result), ""
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -155,19 +204,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=runtime.positive_number, default=50.0)
     parser.add_argument("--message", required=True)
     args = parser.parse_args(argv)
-    try:
-        result, code = asyncio.run(wake(args.remote, args.session, args.message, args.timeout, args.remote_auth_token_env))
-    except Unconfirmed as exc:
-        print(str(exc), file=sys.stderr)
-        return runtime.EXIT_NOTIFY_UNCONFIRMED
-    except (OSError, WebSocketException):
-        # Do not echo server responses or token-bearing transport details.
-        print("notification_unavailable: cannot connect to Codex app-server", file=sys.stderr)
-        return runtime.EXIT_NOTIFY_FAILED
-    except (ValueError, KeyError, TypeError) as exc:
-        print(str(exc), file=sys.stderr)
-        return runtime.EXIT_NOTIFY_REJECTED
-    print(json.dumps(result))
+    code, output, error = asyncio.run(notify(args.remote, args.session, args.message, args.timeout, args.remote_auth_token_env))
+    if error:
+        print(error, file=sys.stderr)
+    else:
+        print(output)
     return code
 
 

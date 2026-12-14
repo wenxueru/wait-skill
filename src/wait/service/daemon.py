@@ -115,7 +115,7 @@ class WaitDaemon:
         self.watchers: dict[str, dict[str, Any]] = self._load_registry()
         self.tasks: dict[str, asyncio.Task[None]] = {}
         self.cancel_events: dict[str, asyncio.Event] = {}
-        self.delivery = WakeDelivery()
+        self.delivery = WakeDelivery(self.watchers.keys())
         self.state_commands = process.StateCommandRunner(socket_path)
         self.shutdown_event = asyncio.Event()
         self.changed = asyncio.Event()
@@ -370,7 +370,7 @@ class WaitDaemon:
 
     def show(self, token: str) -> dict[str, object]:
         """Resolve a watch prefix and expose the saved recovery context."""
-        matches = [key for key in self.watchers if token and key.startswith(token)]
+        matches = [token] if token in self.watchers else [key for key in self.watchers if token and key.startswith(token)]
         if not matches:
             raise ValueError(f"unknown watch: {token}")
         if len(matches) != 1:
@@ -502,7 +502,7 @@ class WaitDaemon:
             await changed.wait()
 
         args, _ = runtime.parse_job_args(record["argv"])
-        resume_message = runtime.resume_instruction(args) if result and args.thread else None
+        resume_message = runtime.resume_message([args], self.watchers) if result and args.thread else None
         return {
             "watch_id": watch_id,
             "state": record["state"],

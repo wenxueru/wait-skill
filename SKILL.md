@@ -41,12 +41,18 @@ Use `/wait` on clients that invoke skills with slash commands. Use Goal when the
 
 ```text
 $wait [goal|loop] resume <short-id> — <task label>
+
+$wait resume — 2 events
+- wait 8934d9b3 — Training finished
+- goal 8a730d44 — Check the export
 ```
 
-The message shows the first eight characters of the event ID and a readable task summary. Keep detailed instructions and evidence in the watch record, linked task state, or logs.
+Each entry shows a task label and the first eight characters of the event ID. If two IDs share that prefix, Wait shows the full IDs. Keep instructions and evidence in the watch record, task state, or logs.
+
+When Codex groups events, check and acknowledge each valid event before starting longer work. Run independent tasks in parallel as slots allow. Take turns editing shared state and report the results together.
 
 1. **The main agent checks the event.** Run `python /path/to/wait/src/waitctl.py show ID --brief`. Check the full ID against the saved task, skip stale or duplicate events, and acknowledge according to the mode's guide. If the prefix is ambiguous, get a longer ID from `list`. For a paused Goal, record the current event and continue when the Goal resumes. Honor cancellations.
-2. **Default to one subagent for follow-up.** Give it the full ID, working directory, task state or node, and authorized scope. Use a fresh context if available.
+2. **Default to one subagent per event.** Give it the full ID, working directory, task state or node, and authorized scope. Use a fresh context if available.
 
    The subagent runs `show ID` and follows the saved references for instructions, acceptance checks, and evidence. It checks live state and looks for a pause or cancellation before making changes. For ongoing work, it diagnoses failures or stalls and verifies any authorized fixes. For notification-only work, it checks the result. It reports the outcome, changes, evidence, and any blockers.
 3. **The main agent verifies the result.** Check the task state and acceptance evidence in the same turn. Record completion, note what is blocking progress, or set up the next wait. Before retrying, find out what happened to the original operation. Tell the user the outcome and keep supporting details with the evidence. Handle follow-up directly if no subagent is available, the user asks you to, or the event just needs acknowledgement.

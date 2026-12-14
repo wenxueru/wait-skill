@@ -3,14 +3,12 @@ from __future__ import annotations
 import errno
 import json
 import os
-import sys
 import tempfile
 import unittest
 from argparse import ArgumentTypeError, Namespace
 from pathlib import Path
 from unittest import mock
 
-from tests import SRC
 from wait import runtime, storage
 
 
@@ -60,17 +58,6 @@ class RuntimeTest(unittest.TestCase):
 
     def test_notification_commands_cover_supported_clients(self) -> None:
         expected = {
-            "codex": [
-                sys.executable,
-                str(SRC / "worker.py"),
-                "codex",
-                "--remote",
-                "unix://",
-                "--session",
-                "session-1",
-                "--message",
-                "resume",
-            ],
             "codewiz": ["codewiz", "run", "--session", "session-1", "resume"],
             "cursor": ["cursor-agent", "--print", "--resume=session-1", "resume"],
             "copilot": ["copilot", "--resume=session-1", "--prompt", "resume"],
@@ -78,7 +65,7 @@ class RuntimeTest(unittest.TestCase):
         for client, command in expected.items():
             with self.subTest(client=client):
                 self.assertEqual(
-                    runtime.notification_command(client, "session-1", "resume", "unix://"),
+                    runtime.notification_command(client, "session-1", "resume"),
                     command,
                 )
 
@@ -87,7 +74,6 @@ class RuntimeTest(unittest.TestCase):
                 "cursor",
                 "session-1",
                 "resume",
-                "unix://",
                 ["--force"],
             ),
             ["cursor-agent", "--print", "--resume=session-1", "--force", "resume"],

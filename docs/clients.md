@@ -29,13 +29,16 @@ If the endpoint requires a token, export it in the daemon's environment and pass
 
 ### Delivery and recovery
 
-`waitd` sends one wake event at a time per session ID. Other sessions can receive events in parallel. The adapter reads the thread status, loads it if needed, and starts a turn with the existing model, workspace, and approval settings.
+`waitd` groups pending events for the same Codex session into one message. A single event goes out immediately. Different sessions can receive messages in parallel. The adapter loads the thread if needed and keeps its model, workspace, and approval settings.
+
+- The batch size follows the [subagent limit](https://learn.chatgpt.com/docs/agent-configuration/subagents) for the thread's working directory. Wait reads `agents.max_concurrent_threads_per_session` or its older name `agents.max_threads` from the target app-server. If the server reports no limit, Wait sends one event at a time.
+- Events must share an endpoint, authentication settings, and delivery timeout. Each keeps its own ID, result, retry policy, and acknowledgement. Events in a successful batch share a turn ID.
 
 | Delivery state | What happens |
 | --- | --- |
-| Busy or offline before `turn/start` | Wait saves the result and retry time. It keeps the same event ID across retries and daemon restarts. |
+| Busy or offline before `turn/start` | Wait saves the result and retry time. New events leave existing retry times intact. Retries keep the same event ID across restarts. |
 | `started` | The app-server returned a turn ID. The root agent checks the event and accepts the task result separately. |
-| `unconfirmed` | A lost reply, timeout, unexpected helper exit, or interrupted send leaves delivery unconfirmed. Check the original conversation before another wake. |
+| `unconfirmed` | Wait may have started a turn and won’t send the event again automatically. Check the original conversation before retrying. |
 | Legacy `queued` | The previous adapter accepted the event for delivery. Check the original conversation to see whether it was processed. |
 
 Wait increases the delay between retries up to five minutes. By default, it stops after 12 explicit rejections. A busy session or an offline endpoint leaves the event pending without counting against that limit. Each Codex attempt times out after 60 seconds by default. Before sending, Wait checks for cancellation and confirms that any linked Goal or Loop still owns the watch.

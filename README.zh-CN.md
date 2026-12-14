@@ -85,7 +85,7 @@ python ~/.codex/skills/wait/src/waitctl.py dashboard --session "$CODEX_THREAD_ID
 
 ## 事件投递
 
-- **Codex** 通过 app-server 把事件送回原会话。如果端点离线，Wait 会先把事件留在磁盘上，等同一端点恢复后重试。[Codex 投递与恢复](docs/clients.zh-CN.md#投递与恢复)
+- **Codex** 在原会话里接收事件。Wait 会把待发事件合并成消息，每批事件数不超过会话的子 Agent 并发上限。app-server 离线时，事件会保存在磁盘上，恢复连接后接着发。[Codex 投递与恢复](docs/clients.zh-CN.md#投递与恢复)
 - **Claude Code** 在原会话里用后台任务运行 `follow --brief`，收到事件后继续。[Claude Code 配置](docs/clients.zh-CN.md#claude-code)
 
 等待程序只读取状态，并且要设超时。凭据放在环境变量里。

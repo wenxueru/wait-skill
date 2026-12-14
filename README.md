@@ -85,7 +85,7 @@ Task commands also return a session-specific `dashboard_url`. [Dashboard control
 
 ## Event delivery
 
-- **Codex** receives the event in the original app-server session. If the endpoint goes offline, Wait keeps the event on disk and retries when that endpoint is reachable. [Codex delivery](docs/clients.md#delivery-and-recovery)
+- **Codex** receives events in the original session. Wait groups pending events into one message up to the session’s subagent limit. If the app-server goes offline, Wait saves pending events on disk and retries when it reconnects. [Codex delivery](docs/clients.md#delivery-and-recovery)
 - **Claude Code** receives the event through a background `follow --brief` task in the original conversation. [Claude Code setup](docs/clients.md#claude-code)
 
 Use read-only waiting programs with a deadline. Store credentials in the environment.

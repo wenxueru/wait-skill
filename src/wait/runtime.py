@@ -7,7 +7,8 @@ import json
 import math
 import os
 import sys
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Collection, Sequence
 from pathlib import Path
 
 from .storage import canonical_path
@@ -82,14 +83,14 @@ def validate_job_argv(argv: Sequence[str]) -> None:
         raise ValueError("a waiting program is required after '--'")
 
 
-def validate_codex_resume_args(resume_args: Sequence[str]) -> None:
+def codex_token_env(resume_args: Sequence[str]) -> str | None:
     if not resume_args:
-        return
+        return None
     option = "--remote-auth-token-env"
     if len(resume_args) == 1 and resume_args[0].startswith(f"{option}="):
-        return
+        return resume_args[0].split("=", 1)[1]
     if len(resume_args) == 2 and resume_args[0] == option and not resume_args[1].startswith("-"):
-        return
+        return resume_args[1]
     raise ValueError("Codex wake preserves thread settings; only --remote-auth-token-env is supported as a resume argument")
 
 
@@ -101,23 +102,8 @@ def notification_command(
     client: str,
     session: str,
     message: str,
-    remote: str | None,
     resume_args: Sequence[str] = (),
 ) -> list[str]:
-    if client == "codex":
-        validate_codex_resume_args(resume_args)
-        if not remote:
-            raise NotificationUnavailable("notification_unavailable: no Codex app-server endpoint; pass --remote")
-        return worker_command(
-            "codex",
-            "--remote",
-            remote,
-            "--session",
-            session,
-            *resume_args,
-            "--message",
-            message,
-        )
     if client == "codewiz":
         return ["codewiz", "run", "--session", session, *resume_args, message]
     if client == "cursor":
@@ -127,10 +113,6 @@ def notification_command(
     if client == "copilot":
         return ["copilot", f"--resume={session}", *resume_args, "--prompt", message]
     raise ValueError(f"unsupported client: {client}")
-
-
-def notification_success(client: str) -> str:
-    return "started" if client == "codex" else "completed"
 
 
 def codex_control_socket() -> Path:
@@ -174,7 +156,8 @@ def preflight_codex_remote(remote: str | None, timeout: float = 1.0) -> str:
     from websockets.sync.client import unix_connect
 
     try:
-        unix_connect(path, open_timeout=timeout, close_timeout=0, compression=None, ping_interval=None).close()
+        with unix_connect(path, open_timeout=timeout, close_timeout=0, compression=None, ping_interval=None):
+            pass
     except OSError as exc:
         raise NotificationUnavailable(f"notification_unavailable: cannot reach {path}: {exc}") from exc
     except WebSocketException as exc:
@@ -330,12 +313,26 @@ def add_runtime_arguments(result: argparse.ArgumentParser) -> None:
     )
 
 
-def resume_instruction(args: argparse.Namespace) -> str:
-    """Use the label in chat and leave recovery instructions in the saved watch."""
-    mode = " goal" if args.goal_state else " loop" if args.loop_state else ""
-    command = f"$wait{mode} resume {args.event_id[:8]}"
-    label = " ".join(args.label.split())
-    return f"{command} — {label}" if label else command
+def resume_message(events: Sequence[argparse.Namespace], watch_ids: Collection[str] = ()) -> str:
+    """Keep chat readable and make each ID resolvable by waitctl show."""
+    ids = watch_ids or (event.event_id for event in events)
+    prefixes = Counter(key[:8] for key in ids)
+    lines = []
+    for args in events:
+        token = args.event_id[:8]
+        if prefixes[token] > 1:
+            token = args.event_id
+        mode = "goal" if args.goal_state else "loop" if args.loop_state else "wait"
+        if len(events) == 1:
+            command = "$wait" if mode == "wait" else f"$wait {mode}"
+            prefix = f"{command} resume {token}"
+        else:
+            prefix = f"- {mode} {token}"
+        label = " ".join(args.label.split())
+        lines.append(f"{prefix} — {label}" if label else prefix)
+    if len(events) > 1:
+        lines.insert(0, f"$wait resume — {len(events)} events")
+    return "\n".join(lines)
 
 
 def job_parser() -> argparse.ArgumentParser:
@@ -355,9 +352,9 @@ def parse_job_args(argv: Sequence[str]) -> tuple[argparse.Namespace, list[str]]:
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         command_parser.error("a waiting program is required after --")
-    if args.client == "codex" and args.resume_args:
+    if args.client == "codex":
         try:
-            validate_codex_resume_args(args.resume_args)
+            args.token_env = codex_token_env(args.resume_args)
         except ValueError as exc:
             command_parser.error(str(exc))
     paths = {name: getattr(args, name) for name in ("goal_state", "loop_state", "startup_file", "log_file", "lock_file")}
